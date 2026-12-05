@@ -1,0 +1,85 @@
+# ── Narcisus .gitignore ─────────────────────────────────────────────
+# Runtime state normally lives in ~/.config/narcisus (outside this repo).
+# These rules are a safety net in case a copy ends up in here.
+
+# Personal state / settings (the template is config/settings.example.json)
+settings.json
+colors.json
+notes.json
+pet.json
+games.json
+launcher-history.json
+eq-prev-sink
+/wallpaper
+_to_delete/
+
+# Generated media (greeting scenes, user GIFs, camera/screenshot output)
+greeting/
+gifs/
+*.gif
+Screenshots/
+Camera/
+frame.jpg
+frame.part
+shutter.wav
+
+# Face unlock (howdy) — never publish face models or PAM files
+howdy/
+*.dat
+models/
+*.task
+*.tflite
+pam.d/
+narcisus-face
+
+# Machine-specific configs (the repo ships generic templates instead)
+monitor.kdl
+monitor.kdl.bak
+*.before-narcisus
+*.bak
+*.orig
+*.rej
+
+# Secrets, just in case
+.env
+.env.*
+*.pem
+*.key
+*.token
+secrets*
+id_rsa*
+id_ed25519*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Quickshell / Qt tooling
+.qmlls.ini
+.qmlcache/
+*.qmlc
+*.jsc
+.cache/
+
+# Logs & temp
+*.log
+*.tmp
+*.swp
+*.swo
+*~
+.#*
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Backups made by install.sh
+narcisus-backup-*/
+
+# Local AI / tooling notes
+.claude/
+nohup.out

@@ -1,0 +1,172 @@
+// Narcisus keybinds and window rules for niri.
+// Included from ~/.config/niri/config.kdl (install.sh links it as
+// ~/.config/niri/narcisus.kdl). The key sheet reads this file.
+//
+// Every Narcisus call uses `spawn-sh` (niri >= 25.08) so `~/Narcisus` expands
+// for whoever runs it: no hard-coded /home/<user> path.
+
+window-rule {
+    match title="^Narcisus Settings$"
+    match title="^Narcisus Keys$"
+    open-floating true
+}
+
+binds {
+    // Narcisus (needs `qs -p ~/Narcisus` running)
+    Mod+D hotkey-overlay-title="Dashboard" { spawn-sh "qs -p ~/Narcisus ipc call island dashboard"; }
+    Mod+Slash hotkey-overlay-title="Key Sheet" { spawn-sh "qs -p ~/Narcisus ipc call keys sheet"; }
+    Mod+Ctrl+Slash hotkey-overlay-title="Key Window" { spawn-sh "qs -p ~/Narcisus ipc call keys window"; }
+    Mod+I hotkey-overlay-title="Packages" { spawn-sh "qs -p ~/Narcisus ipc call packages toggle"; }
+    Mod+M hotkey-overlay-title="Music & Equalizer" { spawn-sh "qs -p ~/Narcisus ipc call media toggle"; }
+    Mod+Alt+C hotkey-overlay-title="Camera" { spawn-sh "qs -p ~/Narcisus ipc call camera toggle"; }
+    Mod+S hotkey-overlay-title="Narcisus Settings" { spawn-sh "qs -p ~/Narcisus ipc call settings toggle"; }
+
+    // Show keybinds
+    Mod+Shift+Slash { show-hotkey-overlay; }
+
+    // Session
+    Mod+X hotkey-overlay-title="lock session" { spawn "loginctl" "lock-session"; }
+
+    // Applications (edit these to your own apps)
+    Mod+RETURN hotkey-overlay-title="Open Terminal" { spawn "kitty"; }
+    Mod+B hotkey-overlay-title="Open Browser" { spawn "firefox"; }
+    Mod+E hotkey-overlay-title="Open Files" { spawn-sh "xdg-open ~"; }
+    // Mod+C hotkey-overlay-title="Open Music Player" { spawn "your-music-player"; }
+    Mod+Semicolon hotkey-overlay-title="Open TUI Files" { spawn "kitty" "yazi"; }
+    // Launcher (island face). tofi is kept on Mod+Shift+A as a fallback.
+    Mod+A hotkey-overlay-title="Launcher" { spawn-sh "qs -p ~/Narcisus ipc call launcher toggle"; }
+    Mod+V hotkey-overlay-title="Clipboard history" { spawn-sh "qs -p ~/Narcisus ipc call launcher clipboard"; }
+    Mod+Shift+A hotkey-overlay-title="Run an Application: tofi" { spawn "bash" "-c" "tofi-drun --drun-launch=true || pkill tofi-drun"; }
+
+    // Wallpaper: random image from ~/.config/walls (or $NARCISUS_WALLS) + shell colours
+    Mod+o hotkey-overlay-title="Random Wallpaper" { spawn-sh "sh ~/Narcisus/scripts/wallpaper.sh random"; }
+
+    // Volume
+    alt+f allow-when-locked=true                { spawn "swayosd-client" "--output-volume" "raise"; }
+    alt+a allow-when-locked=true                { spawn "swayosd-client" "--output-volume" "lower"; }
+    XF86AudioMute        allow-when-locked=true { spawn "swayosd-client" "--output-volume" "mute-toggle"; }
+    XF86AudioMicMute     allow-when-locked=true { spawn "swayosd-client" "--input-volume" "mute-toggle"; }
+
+    // Brightness
+    alt+d allow-when-locked=true { spawn "swayosd-client" "--brightness" "raise"; }
+    alt+s allow-when-locked=true { spawn "swayosd-client" "--brightness" "lower"; }
+
+    // Media
+    alt+down allow-when-locked=true         { spawn "swayosd-client" "--playerctl" "play-pause"; }
+    alt+Page_Down allow-when-locked=true    { spawn "swayosd-client" "--playerctl" "next"; }
+    alt+Page_Up allow-when-locked=true      { spawn "swayosd-client" "--playerctl" "prev"; }
+
+    // Overview
+    Mod+Tab repeat=false { toggle-overview; }
+
+    // Close & quit
+    Mod+q       { close-window; }
+    Mod+shift+q { quit; }
+
+    // Left & right
+    Mod+h           { focus-column-left; }
+    Mod+L           { focus-column-right; }
+    Mod+Shift+h     { move-column-left; }
+    Mod+Shift+L     { move-column-right; }
+
+    // Up & down
+    Mod+j          { focus-window-or-workspace-down; }
+    Mod+k          { focus-window-or-workspace-up; }
+    Mod+Shift+j    { move-window-down-or-to-workspace-down; }
+    Mod+Shift+k    { move-window-up-or-to-workspace-up; }
+
+    // Focus monitor
+    Mod+ctrl+Left  { focus-monitor-left; }
+    Mod+ctrl+Down  { focus-monitor-down; }
+    Mod+ctrl+Up    { focus-monitor-up; }
+    Mod+ctrl+Right { focus-monitor-right; }
+    Mod+ctrl+H     { focus-monitor-left; }
+    Mod+ctrl+J     { focus-monitor-down; }
+    Mod+ctrl+K     { focus-monitor-up; }
+    Mod+ctrl+L     { focus-monitor-right; }
+
+    // Move column to monitor
+    Mod+Shift+Ctrl+Left  { move-column-to-monitor-left; }
+    Mod+Shift+Ctrl+Down  { move-column-to-monitor-down; }
+    Mod+Shift+Ctrl+Up    { move-column-to-monitor-up; }
+    Mod+Shift+Ctrl+Right { move-column-to-monitor-right; }
+    Mod+Shift+Ctrl+H     { move-column-to-monitor-left; }
+    Mod+Shift+Ctrl+J     { move-column-to-monitor-down; }
+    Mod+Shift+Ctrl+K     { move-column-to-monitor-up; }
+    Mod+Shift+Ctrl+L     { move-column-to-monitor-right; }
+
+    // Mouse wheel
+    Mod+WheelScrollDown      cooldown-ms=150 { focus-workspace-down; }
+    Mod+WheelScrollUp        cooldown-ms=150 { focus-workspace-up; }
+    Mod+Ctrl+WheelScrollDown cooldown-ms=150 { move-column-to-workspace-down; }
+    Mod+Ctrl+WheelScrollUp   cooldown-ms=150 { move-column-to-workspace-up; }
+
+    Mod+WheelScrollRight      { focus-column-right; }
+    Mod+WheelScrollLeft       { focus-column-left; }
+    Mod+Ctrl+WheelScrollRight { move-column-right; }
+    Mod+Ctrl+WheelScrollLeft  { move-column-left; }
+
+    Mod+Shift+WheelScrollDown      { focus-column-right; }
+    Mod+Shift+WheelScrollUp        { focus-column-left; }
+    Mod+Ctrl+Shift+WheelScrollDown { move-column-right; }
+    Mod+Ctrl+Shift+WheelScrollUp   { move-column-left; }
+
+    // Focus workspaces
+    Mod+1 { focus-workspace 1; }
+    Mod+2 { focus-workspace 2; }
+    Mod+3 { focus-workspace 3; }
+    Mod+4 { focus-workspace 4; }
+    Mod+5 { focus-workspace 5; }
+    Mod+6 { focus-workspace 6; }
+    Mod+7 { focus-workspace 7; }
+    Mod+8 { focus-workspace 8; }
+    Mod+9 { focus-workspace 9; }
+
+    // Move column to workspace
+    Mod+shift+1 { move-column-to-workspace 1; }
+    Mod+shift+2 { move-column-to-workspace 2; }
+    Mod+shift+3 { move-column-to-workspace 3; }
+    Mod+shift+4 { move-column-to-workspace 4; }
+    Mod+shift+5 { move-column-to-workspace 5; }
+    Mod+shift+6 { move-column-to-workspace 6; }
+    Mod+shift+7 { move-column-to-workspace 7; }
+    Mod+shift+8 { move-column-to-workspace 8; }
+    Mod+shift+9 { move-column-to-workspace 9; }
+
+    // Consume / expel
+    Mod+BracketLeft  { consume-or-expel-window-left; }
+    Mod+BracketRight { consume-or-expel-window-right; }
+    Mod+Comma  { consume-window-into-column; }
+    Mod+Period { expel-window-from-column; }
+
+    // Sizes
+    Mod+R       { switch-preset-column-width; }
+    Mod+Shift+R { switch-preset-window-height; }
+    Mod+Ctrl+R  { reset-window-height; }
+    Mod+F       { maximize-column; }
+    Mod+Shift+F { fullscreen-window; }
+    Mod+Ctrl+F  { expand-column-to-available-width; }
+    Mod+Shift+C { center-column; }
+    Mod+Ctrl+C  { center-visible-columns; }
+    Mod+Alt+h { set-column-width "-10%"; }
+    Mod+Alt+l { set-column-width "+10%"; }
+    Mod+Alt+j { set-window-height "-10%"; }
+    Mod+Alt+k { set-window-height "+10%"; }
+
+    // Floating
+    Mod+Space       { toggle-window-floating; }
+    Mod+Shift+Space { switch-focus-between-floating-and-tiling; }
+
+    // Screenshots & system
+    // Narcisus screenshot: one fullscreen overlay on a frozen frame.
+    // Region / Window / Fullscreen + annotations in the bottom dock, Copy / Save,
+    // shutter sound. Esc or right click cancels.
+    Print hotkey-overlay-title="Screenshot" { spawn-sh "qs -p ~/Narcisus ipc call screenshot open"; }
+    Shift+Print hotkey-overlay-title="Screenshot: window" { spawn-sh "qs -p ~/Narcisus ipc call screenshot window"; }
+    Mod+Print hotkey-overlay-title="Screenshot: fullscreen" { spawn-sh "qs -p ~/Narcisus ipc call screenshot fullscreen"; }
+    Mod+Shift+S hotkey-overlay-title="Screenshot" { spawn-sh "qs -p ~/Narcisus ipc call screenshot open"; }
+    Ctrl+Print { screenshot-screen; }
+    Alt+Print { screenshot-window; }
+    Mod+Escape allow-inhibiting=false { toggle-keyboard-shortcuts-inhibit; }
+    Mod+Shift+P { power-off-monitors; }
+}

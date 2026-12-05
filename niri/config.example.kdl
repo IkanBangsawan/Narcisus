@@ -1,0 +1,82 @@
+// Narcisus — base niri config.
+// install.sh copies this to ~/.config/niri/config.kdl ONLY when you have no
+// config.kdl yet. With an existing config it just adds `include "narcisus.kdl"`.
+// Needs niri >= 25.08 (spawn-sh, spawn-sh-at-startup, include).
+//
+// Monitors: add an `output "eDP-1" { ... }` block here, or generate a
+// monitor.kdl with nwg-displays and `include "monitor.kdl"`.
+
+environment {
+    ELECTRON_OZONE_PLATFORM_HINT "auto"
+    QT_QPA_PLATFORM "wayland"
+}
+
+input {
+    keyboard {
+        xkb {
+            layout "us"
+        }
+    }
+    touchpad {
+        tap
+        dwt
+        natural-scroll
+    }
+}
+
+overview {
+    zoom 0.3
+    workspace-shadow {
+        off
+    }
+}
+
+layout {
+    gaps 10
+    background-color "transparent"
+    always-center-single-column
+    center-focused-column "never"
+
+    preset-column-widths {
+        proportion 0.3
+        proportion 0.5
+        proportion 0.7
+    }
+    default-column-width { proportion 0.70; }
+
+    focus-ring {
+        off
+    }
+    border {
+        off
+    }
+}
+
+prefer-no-csd
+screenshot-path "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"
+
+// ── Autostart ──
+spawn-sh-at-startup "qs -p ~/Narcisus"
+spawn-at-startup "hypridle"
+spawn-at-startup "swayosd-server"
+spawn-at-startup "awww-daemon"
+
+// Wallpaper daemon sits behind everything (overview backdrop too).
+layer-rule {
+    match namespace="awww-daemon"
+    place-within-backdrop true
+}
+
+window-rule {
+    geometry-corner-radius 12
+    clip-to-geometry true
+}
+
+window-rule {
+    match app-id="kitty"
+    draw-border-with-background false
+    opacity 0.90
+}
+
+// Narcisus binds + window rules (symlink made by install.sh)
+include "narcisus.kdl"
