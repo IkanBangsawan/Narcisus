@@ -5,16 +5,14 @@ import Quickshell
 import Quickshell.Io
 
 // Colour palette of the shell: a static preset, or "adaptive" = taken from the
-// wallpaper. scripts/palette.py writes ~/.config/narcisus/colors.json (matugen,
-// wal or a built-in extractor); a FileView with watchChanges reloads it, so the
+// wallpaper. scripts/palette.py (ImageMagick) writes
+// ~/.config/narcisus/colors.json; a FileView with watchChanges reloads it, so the
 // shell repaints the moment it changes. No timers, no polling.
 Singleton {
     id: root
 
     readonly property string stateDir: Quickshell.env("HOME") + "/.config/narcisus"
     readonly property string paletteScript: Quickshell.shellPath("scripts/palette.py")
-    readonly property string wallScript: Quickshell.shellPath("scripts/wallpaper.sh")
-    readonly property string wallDir: Quickshell.env("HOME") + "/.config/walls"
 
     readonly property bool adaptive: Prefs.themeMode === "adaptive"
     readonly property alias busy: genProc.running
@@ -110,19 +108,12 @@ Singleton {
     // Make colors.json from IMAGE ("" = the wallpaper now on screen).
     function generate(image) {
         const args = ["python3", paletteScript, "generate"];
-        if (image) args.push(image);
+        const wall = image || Prefs.wallpaperPath;
+        if (wall) args.push(wall);
         if (genProc.running) { queue = args; return; }
         failed = false;
         genProc.command = args;
         genProc.running = true;
-    }
-
-    // Wallpaper + colours together (scripts/wallpaper.sh).
-    function setWallpaper(path) {
-        Quickshell.execDetached(["sh", wallScript, "set", path]);
-    }
-    function randomWallpaper() {
-        Quickshell.execDetached(["sh", wallScript, "random"]);
     }
 
     function parse(text) {

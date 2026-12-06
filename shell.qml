@@ -10,6 +10,7 @@ import qs.modules.settings
 import qs.modules.keys
 import qs.modules.lock
 import qs.modules.screenshot
+import qs.modules.wallpaper
 
 ShellRoot {
     id: root
@@ -20,6 +21,23 @@ ShellRoot {
     Component.onCompleted: {
         SysState.refresh();
         BatteryAlert.init();
+    }
+
+    // Wallpaper on the background layer, one per monitor.
+    Variants {
+        model: Quickshell.screens
+        delegate: Component {
+            WallpaperWindow {}
+        }
+    }
+
+    // qs -p ~/Narcisus ipc call wallpaper random
+    // qs -p ~/Narcisus ipc call wallpaper set /absolute/path.jpg
+    IpcHandler {
+        target: "wallpaper"
+
+        function random(): void { WallpaperState.random(); }
+        function set(path: string): void { WallpaperState.set(path); }
     }
 
     // One bar per monitor (eDP-1, HDMI-A-1, ...).

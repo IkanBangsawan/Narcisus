@@ -36,12 +36,6 @@ input {
     } 
 }
 
-// Wallpaper daemon sits behind everything (overview backdrop too).
-layer-rule {
-    match namespace="awww-daemon"
-    place-within-backdrop true
-}
-
 layout {
     // Set gaps around windows in logical pixels.0
     gaps 10
@@ -78,9 +72,6 @@ layout {
 spawn-sh-at-startup "qs -n -p ~/Narcisus"
 spawn-at-startup "hypridle"
 spawn-at-startup "swayosd-server"
-spawn-at-startup "awww-daemon"
-// Put the last wallpaper back (no new colours, no transition).
-spawn-sh-at-startup "sh ~/Narcisus/scripts/wallpaper.sh restore"
 // Battery low/high and charger alerts: services/BatteryAlert.qml (inside Narcisus).
 
 prefer-no-csd

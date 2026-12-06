@@ -96,6 +96,7 @@ nohup.out
 !assets/
 !assets/wallpapers/
 !assets/wallpapers/*
+!assets/wallpapers/default.jpg
 
 # ...but never track what is generated or bound to one machine
 dotfiles/fish/fish_variables

@@ -8,13 +8,14 @@
 #  Two modes (menu, or --fresh / --update):
 #
 #   1) Fresh Install   new machine, or "make it look exactly like the author's"
-#        backup → packages → dotfiles → services → wallpaper + palette → start
+#        backup → packages → dotfiles → services → default wallpaper + palette → start
 #   2) Update          sync the repo and replace the old configs
 #        git pull → short backup in /tmp/narcisus-last-update → delete the old
 #        config folders → copy dotfiles/ again → reload niri, restart Quickshell
 #
-#  Dotfiles shipped in dotfiles/: niri, kitty, fish, nvim, fastfetch, matugen,
-#  satty (a folder that is not in the repo is never touched).
+#  Dotfiles shipped in dotfiles/: niri, kitty, fish, nvim, fastfetch, satty
+#  (a folder that is not in the repo is never touched).
+#  The wallpaper is drawn by Quickshell; colours come from ImageMagick.
 #
 #  Options:
 #        --fresh        Fresh Install (skip the menu)
@@ -52,12 +53,12 @@ BACKUP_DIR="$CONFIG_HOME/narcisus-backup-$TS"
 HOWDY_PKG="${HOWDY_PKG:-howdy-git}"
 
 # Folders under ~/.config that dotfiles/ replaces.
-DOT_DIRS=(niri kitty fish nvim fastfetch matugen satty)
+DOT_DIRS=(niri kitty fish nvim fastfetch satty)
 
 # ── packages ──────────────────────────────────────────────────────────────────
 # Core Wayland + shell.
 PKGS_CORE=(
-    niri quickshell awww matugen-bin
+    niri quickshell
     xorg-xwayland xwayland-satellite
     xdg-desktop-portal-gnome xdg-desktop-portal-gtk polkit-gnome
     ly mako
@@ -325,8 +326,6 @@ missing_of() {
     out="$(pacman -T "$@" 2>/dev/null || true)"
     for p in $out; do
         case "$p" in
-            matugen-bin) command -v matugen >/dev/null && continue ;;
-            awww) { command -v awww >/dev/null || command -v swww >/dev/null; } && continue ;;
             quickshell) command -v qs >/dev/null && continue ;;
             howdy|howdy-git) command -v howdy >/dev/null && continue ;;
         esac
@@ -384,7 +383,7 @@ install_packages() {
     if [[ -n $AUR ]]; then
         ok "AUR helper: $AUR"
     else
-        warn "no AUR helper (paru or yay) found; quickshell, awww, matugen-bin and others come from the AUR"
+        warn "no AUR helper (paru or yay) found; some packages (fonts, howdy-git, ...) may come from the AUR"
         if ask "Install paru (paru-bin from the AUR) now?" y; then
             bootstrap_paru
             if [[ -n $AUR ]]; then ok "paru installed"; else warn "paru could not be installed; AUR packages will be skipped"; fi
@@ -478,6 +477,7 @@ deploy_dotfiles() {
         warn "no dotfiles/niri: installed niri/config.example.kdl; add your monitor and keyboard layout"
         note "niri config from niri/config.example.kdl"
     fi
+    clean_niri_wallpaper_daemon
     run ln -sfn "$TARGET_DIR/niri/narcisus.kdl" "$NIRI_DIR/narcisus.kdl"
     ok "~/.config/niri/narcisus.kdl → ~/Narcisus/niri/narcisus.kdl"
     if [[ ! -f $NIRI_DIR/monitor.kdl ]] && grep -q 'include "monitor.kdl"' "$NIRI_DIR/config.kdl" 2>/dev/null; then
@@ -493,6 +493,29 @@ deploy_dotfiles() {
             note "niri config needs attention (niri validate failed)"
         fi
     fi
+}
+
+# Drops leftovers of the old wallpaper daemons from a config that was kept.
+clean_niri_wallpaper_daemon() {
+    local cfg="$NIRI_DIR/config.kdl"
+    [[ -f $cfg ]] || return 0
+    if ((DRY_RUN)); then
+        info "[dry-run] remove awww/swww/swaybg autostart lines from $cfg"
+        return 0
+    fi
+    command -v python3 >/dev/null || return 0
+    python3 - "$cfg" <<'PY' || warn "could not clean $cfg"
+import re, sys
+p = sys.argv[1]
+with open(p) as f:
+    old = f.read()
+new = re.sub(r'(?m)^(?://[^\n]*\n)?layer-rule\s*\{\s*match namespace="(?:awww|swww)-daemon"\s*place-within-backdrop true\s*\}\n\n?', '', old)
+new = re.sub(r'(?m)^[ \t]*spawn(?:-sh)?-at-startup[^\n]*(?:awww|swww|swaybg|wallpaper\.sh)[^\n]*\n', '', new)
+if new != old:
+    with open(p, "w") as f:
+        f.write(new)
+    print("  removed old wallpaper daemon lines from " + p)
+PY
 }
 
 # ── folders, scripts, settings ────────────────────────────────────────────────
@@ -546,10 +569,7 @@ setup_wallpapers() {
         for img in "$WALL_SRC"/*; do
             [[ -f $img ]] || continue
             base="${img##*/}"
-            if [[ $MODE == update ]]; then
-                run cp -u "$img" "$WALL_DST/$base"
-                n=$((n + 1))
-            elif [[ ! -e $WALL_DST/$base ]]; then
+            if [[ ! -e $WALL_DST/$base ]]; then
                 run cp "$img" "$WALL_DST/$base"
                 n=$((n + 1))
             fi
@@ -559,7 +579,7 @@ setup_wallpapers() {
         info "assets/wallpapers is empty (run scripts/sync-dotfiles.sh to fill it); put your own in ${WALL_DST/#$HOME/\~}"
     fi
 
-    # wallpaper.sh reads ~/.config/walls
+    # the shell's wallpaper picker reads ~/.config/walls
     if [[ ! -e $CONFIG_HOME/walls && ! -L $CONFIG_HOME/walls ]]; then
         run ln -s "$WALL_DST" "$CONFIG_HOME/walls"
         ok "~/.config/walls → ${WALL_DST/#$HOME/\~}"
@@ -568,26 +588,64 @@ setup_wallpapers() {
     fi
 }
 
+# Adds settings keys that are new in this version (existing values are never
+# changed), makes sure wallpaperPath points to a real file, builds the palette.
 apply_wallpaper_now() {
-    command -v matugen >/dev/null && ok "matugen found (palette backend)" || info "matugen missing: palette.py falls back to wal / the built-in extractor"
-    if [[ -z ${WAYLAND_DISPLAY:-} ]]; then
-        info "no Wayland session now: after login niri runs wallpaper.sh restore and picks a wallpaper"
-        return 0
-    fi
-    if ! command -v awww >/dev/null && ! command -v swww >/dev/null; then
-        warn "awww is not installed: the wallpaper will stay plain grey"
-        return 0
-    fi
+    local settings="$STATE_DIR/settings.json" old="" wall
     if ((DRY_RUN)); then
-        info "[dry-run] NARCISUS_WALLS=$WALL_DST sh scripts/wallpaper.sh random"
+        info "[dry-run] merge new keys into $settings, set wallpaperPath, run scripts/palette.py"
         return 0
     fi
-    if compgen -G "$WALL_DST/*" >/dev/null; then
-        if NARCISUS_WALLS="$WALL_DST" sh "$REPO_DIR/scripts/wallpaper.sh" random; then
-            ok "wallpaper set (awww) and palette generated (matugen)"
-        else
-            warn "wallpaper.sh failed; press Mod+O later"
-        fi
+    if ! command -v python3 >/dev/null; then
+        warn "python3 missing: settings and palette not updated"
+        return 0
+    fi
+    # A running shell would write its old values back over our change.
+    if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
+        pkill -x quickshell 2>/dev/null || true
+        pkill -x qs 2>/dev/null || true
+        pkill -x awww-daemon 2>/dev/null || true
+        pkill -x swww-daemon 2>/dev/null || true
+        sleep 0.5
+    fi
+    # Update keeps the picture the old wallpaper.sh remembered.
+    if [[ $MODE == update && -f $STATE_DIR/wallpaper ]]; then
+        old="$(<"$STATE_DIR/wallpaper")"
+    fi
+    if ! wall="$(python3 - "$settings" "$REPO_DIR/config/settings.example.json" \
+            "$old" "$WALL_DST/default.jpg" "$WALL_SRC/default.jpg" <<'PY'
+import json, os, sys, tempfile
+path, defaults, *candidates = sys.argv[1:]
+with open(defaults) as f:
+    base = json.load(f)
+with open(path) as f:
+    s = json.load(f)
+for key, value in base.items():
+    s.setdefault(key, value)
+wall = s.get("wallpaperPath") or ""
+if not os.path.isfile(wall):
+    wall = next((c for c in candidates if c and os.path.isfile(c)), "")
+    s["wallpaperPath"] = wall
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.realpath(path)), prefix=".settings-")
+with os.fdopen(fd, "w") as f:
+    json.dump(s, f, indent=4, ensure_ascii=False)
+    f.write("\n")
+os.replace(tmp, os.path.realpath(path))
+print(wall)
+PY
+    )"; then
+        warn "settings.json could not be read (invalid JSON?): left as is"
+        return 0
+    fi
+    if [[ -z $wall ]]; then
+        warn "no wallpaper found: assets/wallpapers/default.jpg is missing"
+        return 0
+    fi
+    ok "wallpaperPath = ${wall/#$HOME/\~}"
+    if python3 "$REPO_DIR/scripts/palette.py" generate "$wall"; then
+        ok "palette generated (imagemagick)"
+    else
+        warn "palette not generated; check that imagemagick is installed"
     fi
 }
 
@@ -667,9 +725,11 @@ setup_face_unlock() {
         fi
         FACE=yes
     fi
+    FACE_WANTED=1
+    info "howdy-git is built from boltgolt/howdy (branch: dev)"
     if ! ((SKIP_PKGS)); then
         [[ -n $AUR ]] || detect_aur
-        install_pkgs "$HOWDY_PKG"
+        install_pkgs "$HOWDY_PKG" v4l-utils
     fi
     if ! command -v howdy >/dev/null && ((DRY_RUN == 0)); then
         warn "howdy is not installed: skipped (rerun with --face)"
@@ -683,9 +743,10 @@ setup_face_unlock() {
         return 0
     fi
     if [[ $mod == *pam_howdy* ]]; then
-        line="auth sufficient $mod"
+        line="auth sufficient pam_howdy.so"
     else
-        line="auth sufficient pam_python.so /lib/security/howdy/pam.py"
+        line="auth sufficient ${mod##*/} /lib/security/howdy/pam.py"
+        [[ -n $mod ]] || line="auth sufficient pam_python.so /lib/security/howdy/pam.py"
     fi
     content="$(printf '%s\n' '#%PAM-1.0' "$line" 'auth required pam_deny.so' 'account required pam_permit.so')"
     info "$PAM_FILE (face-only PAM service; login/sudo are NOT touched):"
@@ -710,7 +771,6 @@ try:
 except Exception:
     pass
 PY
-    note "Face Unlock: run 'sudo howdy add' to enrol your face (Settings → Camera & Face)"
     if ask "Enrol your face now (sudo howdy add)?" n; then
         run sudo howdy add || warn "enrolment failed; try again later with: sudo howdy add"
     fi
@@ -767,7 +827,7 @@ do_fresh() {
     install_packages
     prepare_state
 
-    step "Dotfiles (niri, kitty, fish, nvim, fastfetch, matugen, satty)"
+    step "Dotfiles (niri, kitty, fish, nvim, fastfetch, satty)"
     deploy_dotfiles
 
     setup_wallpapers
@@ -843,6 +903,7 @@ do_update() {
             deploy_dotfiles
         else
             info "skipped"
+            clean_niri_wallpaper_daemon
         fi
     fi
 
@@ -852,10 +913,12 @@ do_update() {
 
     prepare_state
     setup_wallpapers
+    apply_wallpaper_now
     reload_and_start
 }
 
 # ── run ───────────────────────────────────────────────────────────────────────
+FACE_WANTED=0
 case "$MODE" in
     fresh)  do_fresh ;;
     update) do_update ;;
@@ -865,6 +928,13 @@ esac
 # ── summary ───────────────────────────────────────────────────────────────────
 printf '\n%s%s✓ Narcisus %s finished.%s\n' "$C_B" "$C_GRN" "$([[ $MODE == fresh ]] && echo installed || echo updated)" "$C_R"
 for s in "${SUMMARY[@]}"; do printf '  %s→%s %s\n' "$C_CYN" "$C_R" "$s"; done
+if ((FACE_WANTED)); then
+    printf '\n  %sFace Unlock, finish by hand:%s\n' "$C_B" "$C_R"
+    printf '    1) v4l2-ctl --list-devices          (find your camera)\n'
+    printf '    2) sudo EDITOR=nvim howdy config    (set device_path)\n'
+    printf '    3) sudo howdy add                   (enrol your face)\n'
+    printf '    4) enable it in Settings → Camera & Face\n'
+fi
 cat <<EOF
 
   ${C_B}Try:${C_R}  Mod+D dashboard · Mod+A launcher · Mod+S settings · Mod+/ key sheet · Mod+O wallpaper · Print screenshot

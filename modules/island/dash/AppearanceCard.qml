@@ -4,7 +4,7 @@ import qs.config
 import qs.components
 import qs.services
 
-// Current wallpaper preview (awww). Click = random wallpaper.
+// Current wallpaper preview. Click = random wallpaper.
 // The image is decoded small (sourceSize) so it doesn't bloat RAM.
 ClippingRectangle {
     id: root

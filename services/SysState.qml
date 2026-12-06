@@ -6,7 +6,7 @@ import Quickshell.Io
 import Quickshell.Services.UPower
 
 // System state that has no event source: power profile (power-profiles-daemon),
-// focus mode (mako), night light, brightness, wallpaper.
+// focus mode (mako), night light, brightness.
 // Queried ONCE when the dashboard opens (refresh()), not polled.
 Singleton {
     id: root
@@ -15,7 +15,7 @@ Singleton {
     property bool dnd: false         // mako mode do-not-disturb
     property bool night: false       // hyprsunset
     property int brightness: -1      // %; -1 = no backlight
-    property string wallpaper: ""    // path of the current wallpaper (awww)
+    readonly property string wallpaper: WallpaperState.path
 
     // Bundled with Narcisus (scripts/), no longer read from ~/.config/waybar.
     readonly property string scripts: Quickshell.shellPath("scripts/")
@@ -42,7 +42,6 @@ Singleton {
             else if (k === "MODE") dnd = v.includes("do-not-disturb");
             else if (k === "NIGHT") night = v === "1";
             else if (k === "BRIGHT") brightness = v === "" ? -1 : parseInt(v);
-            else if (k === "WALL") wallpaper = v;
         }
     }
 
@@ -106,8 +105,7 @@ Singleton {
             "echo \"PROFILE:$(powerprofilesctl get 2>/dev/null)\";"
             + "echo \"MODE:$(makoctl mode 2>/dev/null | tr '\\n' ' ')\";"
             + "echo \"NIGHT:$(pgrep -x hyprsunset >/dev/null && echo 1 || echo 0)\";"
-            + "echo \"BRIGHT:$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')\";"
-            + "echo \"WALL:$(awww query 2>/dev/null | head -n1 | sed -n 's/.*image: //p')\""]
+            + "echo \"BRIGHT:$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')\""]
         stdout: StdioCollector {
             onStreamFinished: root.parse(this.text)
         }
@@ -159,24 +157,8 @@ Singleton {
         Quickshell.execDetached(["bash", scripts + "airplane-toggle.sh"]);
     }
 
-    function randomWallpaper() {
-        // Sets the wallpaper (awww) and regenerates the shell colours.
-        Quickshell.execDetached(["sh", scripts + "wallpaper.sh", "random"]);
-        wallTimer.restart();
-    }
-
-    function setWallpaper(path) {
-        wallpaper = path;
-        Quickshell.execDetached(["sh", scripts + "wallpaper.sh", "set", path]);
-        wallTimer.restart();
-    }
-
-    // Re-read the wallpaper name after the transition finishes.
-    Timer {
-        id: wallTimer
-        interval: 2000
-        onTriggered: query.running = true
-    }
+    function randomWallpaper() { WallpaperState.random(); }
+    function setWallpaper(path) { WallpaperState.set(path); }
 
     // Unified screenshot overlay (modules/screenshot). mode: region | window | fullscreen.
     function screenshot(mode) {

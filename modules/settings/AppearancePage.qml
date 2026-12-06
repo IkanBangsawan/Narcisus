@@ -35,7 +35,7 @@ Column {
 
     Txt {
         width: parent.width
-        text: "Adaptive takes the shell colours from the wallpaper (matugen, pywal or the built-in extractor). The other themes are fixed."
+        text: "Adaptive takes the shell colours from the wallpaper (extracted with ImageMagick). The other themes are fixed."
         color: Theme.textDim
         font.pixelSize: 11
         wrapMode: Text.WordWrap
@@ -117,7 +117,7 @@ Column {
     Txt {
         visible: ShellPalette.failed
         width: parent.width
-        text: "Could not make a palette. Install matugen (yay -S matugen-bin) or pywal (sudo pacman -S python-pywal), or ImageMagick (sudo pacman -S imagemagick) for the built-in one."
+        text: "Could not make a palette. Check the wallpaper file and that ImageMagick is installed (sudo pacman -S imagemagick)."
         color: Theme.warn
         font.pixelSize: 11
         wrapMode: Text.WordWrap
@@ -144,7 +144,7 @@ Column {
     // Scanned only while this page exists (the Settings page is a Loader).
     FolderListModel {
         id: walls
-        folder: "file://" + ShellPalette.wallDir
+        folder: "file://" + WallpaperState.dir
         nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.webp"]
         caseSensitive: false
         showDirs: false

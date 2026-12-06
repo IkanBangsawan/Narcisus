@@ -11,6 +11,12 @@ window-rule {
     open-floating true
 }
 
+// The wallpaper is drawn by Quickshell; keep it behind the overview too.
+layer-rule {
+    match namespace="^narcisus-wallpaper$"
+    place-within-backdrop true
+}
+
 binds {
     // Narcisus (needs `qs -p ~/Narcisus` running)
     Mod+D hotkey-overlay-title="Dashboard" { spawn-sh "qs -p ~/Narcisus ipc call island dashboard"; }
@@ -39,7 +45,7 @@ binds {
     Mod+Shift+A hotkey-overlay-title="Run an Application: tofi" { spawn "bash" "-c" "tofi-drun --drun-launch=true || pkill tofi-drun"; }
 
     // Wallpaper: random image from ~/.config/walls (or $NARCISUS_WALLS) + shell colours
-    Mod+o hotkey-overlay-title="Random Wallpaper" { spawn-sh "sh ~/Narcisus/scripts/wallpaper.sh random"; }
+    Mod+o hotkey-overlay-title="Random Wallpaper" { spawn-sh "qs -p ~/Narcisus ipc call wallpaper random"; }
 
     // Volume
     alt+f allow-when-locked=true                { spawn "swayosd-client" "--output-volume" "raise"; }

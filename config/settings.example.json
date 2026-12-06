@@ -1,4 +1,5 @@
 {
+    "wallpaperPath": "",
     "autoBattery": false,
     "barLeft": ["workspaces", "music"],
     "barRight": ["tray", "network", "volume", "battery"],

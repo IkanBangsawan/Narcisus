@@ -6,7 +6,7 @@
 #    ./scripts/sync-dotfiles.sh            # then: git add -A && git commit
 #
 #  Copies (symlinks are followed, so a stow-style ~/.config works too):
-#    ~/.config/{niri,kitty,fish,nvim,fastfetch,matugen,satty}  → dotfiles/
+#    ~/.config/{niri,kitty,fish,nvim,fastfetch,satty}          → dotfiles/
 #    ~/.config/narcisus/settings.json (sanitised)              → dotfiles/narcisus/
 #    ~/.config/walls  (images <= WALL_MAX_KB, default 1500)    → assets/wallpapers/
 #
@@ -26,7 +26,7 @@ CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
 WALLS_SRC="${WALLS_SRC:-$CFG/walls}"
 WALL_MAX_KB="${WALL_MAX_KB:-1500}"
 read -r -a EXTRA <<<"${NARCISUS_EXTRA:-}"
-DIRS=(niri kitty fish nvim fastfetch matugen satty "${EXTRA[@]}")
+DIRS=(niri kitty fish nvim fastfetch satty "${EXTRA[@]}")
 
 ok()   { printf '  \e[32m✓\e[0m %s\n' "$*"; }
 info() { printf '  \e[34m•\e[0m %s\n' "$*"; }
@@ -63,6 +63,7 @@ import json, sys
 with open(sys.argv[1]) as f:
     s = json.load(f)
 s["cameraDevice"] = ""      # camera id differs per machine
+s["wallpaperPath"] = ""     # absolute path; install.sh sets it
 s["faceUnlock"] = False     # install.sh turns it on only if howdy is set up
 with open(sys.argv[2], "w") as f:
     json.dump(s, f, indent=4, sort_keys=True, ensure_ascii=False)

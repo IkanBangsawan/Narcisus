@@ -59,15 +59,7 @@ screenshot-path "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"
 spawn-sh-at-startup "qs -p ~/Narcisus"
 spawn-at-startup "hypridle"
 spawn-at-startup "swayosd-server"
-spawn-at-startup "awww-daemon"
-// Last wallpaper back at login (colours are already saved; first run picks a random one).
-spawn-sh-at-startup "sh ~/Narcisus/scripts/wallpaper.sh restore"
-
-// Wallpaper daemon sits behind everything (overview backdrop too).
-layer-rule {
-    match namespace="awww-daemon"
-    place-within-backdrop true
-}
+// The wallpaper needs no daemon: Quickshell draws it.
 
 window-rule {
     geometry-corner-radius 12

@@ -33,7 +33,7 @@ Singleton {
     // howdy 2.x runs pam.py through pam_python; howdy 3.x ships a native module.
     readonly property string pamLine: usesPython
         ? "auth sufficient " + modulePath.split("/").pop() + " /lib/security/howdy/pam.py"
-        : "auth sufficient " + modulePath
+        : "auth sufficient " + modulePath.split("/").pop()
 
     // First missing requirement, "" when usable.
     readonly property string problem: !installed ? "howdy is not installed"

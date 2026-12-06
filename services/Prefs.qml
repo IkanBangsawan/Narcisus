@@ -12,6 +12,9 @@ Singleton {
     // Not saved: true while the settings window is open.
     property bool windowOpen: false
 
+    // Absolute path of the wallpaper (services/WallpaperState.qml).
+    property alias wallpaperPath: saved.wallpaperPath
+
     property alias barStyle: saved.barStyle
     property alias barLeft: saved.barLeft
     property alias barRight: saved.barRight
@@ -130,6 +133,7 @@ Singleton {
 
         JsonAdapter {
             id: saved
+            property string wallpaperPath: ""
             property string barStyle: "classic"
             property string islandShape: "floating"
             property string ground: "classic"

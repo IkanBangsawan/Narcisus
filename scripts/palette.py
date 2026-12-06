@@ -1,20 +1,16 @@
 #!/usr/bin/env python3
 """Narcisus palette generator: wallpaper -> ~/.config/narcisus/colors.json
 
-    palette.py generate [IMAGE]    IMAGE omitted = the wallpaper that is on screen
+    palette.py generate [IMAGE]    IMAGE omitted = wallpaperPath in settings.json
 
-Backends, first one that works wins (force one with NARCISUS_PALETTE=
-matugen | wal | builtin):
-    matugen   Material You neutrals + primary  (yay -S matugen-bin)
-    wal       pywal's colour extraction         (sudo pacman -S python-pywal)
-    builtin   ImageMagick + the code below      (no extra package, magick is
-                                                 already needed by greeting.py)
+Colours are read with ImageMagick (magick, or convert on ImageMagick 6):
+    sudo pacman -S imagemagick
 
 The shell is dark, so only the dark scheme is produced. The output holds the
-nine core tokens; services/Palette.qml derives the rest (accentBg, card, ...).
+nine core tokens; services/ShellPalette.qml derives the rest (accentBg, card, ...).
 Written atomically (tmp + rename) so the FileView watching it never reads half.
 
-Exit codes: 0 ok, 2 no wallpaper found, 3 no backend could read the image.
+Exit codes: 0 ok, 2 no wallpaper found, 3 ImageMagick could not read the image.
 """
 import colorsys
 import json
@@ -77,56 +73,7 @@ def derive(hue, tint, accent_hex):
     }
 
 
-def from_matugen(path):
-    if not shutil.which("matugen"):
-        return None
-    r = run(["matugen", "image", path, "-j", "hex", "-m", "dark", "--dry-run"]) \
-        or run(["matugen", "image", path, "-j", "hex", "-m", "dark"])
-    if not r:
-        return None
-    try:
-        colors = json.loads(r.stdout)["colors"]
-    except (ValueError, KeyError):
-        return None
-    # matugen 2.x: colors.dark.<role>   matugen 3.x: colors.<role>.dark
-    if isinstance(colors.get("dark"), dict):
-        d = colors["dark"]
-    else:
-        d = {k: v.get("dark") for k, v in colors.items() if isinstance(v, dict)}
-    primary = d.get("primary")
-    if not primary:
-        return None
-    ph, ps, _ = to_hsl(primary)
-    pal = derive(ph, ps * 0.35, primary)
-    for key, role in (("bg", "surface"), ("surface", "surface_container"),
-                      ("surfaceHi", "surface_container_high"),
-                      ("border", "surface_container_highest"),
-                      ("text", "on_surface"), ("textDim", "on_surface_variant"),
-                      ("textMuted", "outline_variant")):
-        if d.get(role):
-            pal[key] = d[role]
-    pal["accentText"] = primary
-    return pal
-
-
-def from_wal(path):
-    if not shutil.which("wal"):
-        return None
-    # -n no wallpaper, -s no terminal colours, -t no tty, -e no reload, -q quiet
-    if not run(["wal", "-i", path, "-n", "-s", "-t", "-e", "-q"], timeout=60):
-        return None
-    try:
-        with open(os.path.join(HOME, ".cache", "wal", "colors.json")) as f:
-            j = json.load(f)
-        bg = j["special"]["background"]
-        accent = j["colors"]["color4"]
-    except (OSError, ValueError, KeyError):
-        return None
-    bh, bs, _ = to_hsl(bg)
-    return derive(bh, bs, accent)
-
-
-def from_builtin(path):
+def extract(path):
     tool = shutil.which("magick") or shutil.which("convert")
     if not tool:
         return None
@@ -154,22 +101,13 @@ def from_builtin(path):
     return derive(h, sat_sum / n, best[2])
 
 
-BACKENDS = {"matugen": from_matugen, "wal": from_wal, "builtin": from_builtin}
-
-
 def current_wallpaper():
-    for tool in ("awww", "swww"):
-        if shutil.which(tool):
-            r = run([tool, "query"], timeout=5)
-            m = r and re.search(r"image: (.+)", r.stdout)
-            if m and os.path.isfile(m.group(1).strip()):
-                return m.group(1).strip()
-    try:   # written by wallpaper.sh (also covers swaybg, which can't be queried)
-        with open(os.path.join(STATE, "wallpaper")) as f:
-            p = f.read().strip()
-        return p if os.path.isfile(p) else None
-    except OSError:
+    try:
+        with open(os.path.join(STATE, "settings.json")) as f:
+            p = json.load(f).get("wallpaperPath", "")
+    except (OSError, ValueError, AttributeError):
         return None
+    return p if p and os.path.isfile(p) else None
 
 
 def generate(path):
@@ -177,22 +115,19 @@ def generate(path):
     if not path or not os.path.isfile(path):
         print("palette.py: no wallpaper found", file=sys.stderr)
         return 2
-    forced = os.environ.get("NARCISUS_PALETTE")
-    order = [forced] if forced in BACKENDS else ["matugen", "wal", "builtin"]
-    for name in order:
-        pal = BACKENDS[name](path)
-        if pal:
-            pal["source"] = name
-            pal["wallpaper"] = path
-            os.makedirs(STATE, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=STATE, prefix=".colors-")
-            with os.fdopen(fd, "w") as f:
-                json.dump(pal, f, indent=2)
-            os.replace(tmp, OUT)
-            print(f"palette.py: {name} -> {OUT}", file=sys.stderr)
-            return 0
-    print("palette.py: no backend could read the image", file=sys.stderr)
-    return 3
+    pal = extract(path)
+    if not pal:
+        print("palette.py: ImageMagick could not read the image", file=sys.stderr)
+        return 3
+    pal["source"] = "imagemagick"
+    pal["wallpaper"] = path
+    os.makedirs(STATE, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=STATE, prefix=".colors-")
+    with os.fdopen(fd, "w") as f:
+        json.dump(pal, f, indent=2)
+    os.replace(tmp, OUT)
+    print(f"palette.py: imagemagick -> {OUT}", file=sys.stderr)
+    return 0
 
 
 if __name__ == "__main__":

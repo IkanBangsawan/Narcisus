@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell.Wayland
 import qs.config
+import qs.services
 
 // One monitor. Every surface can take the password (the buffer is shared), so it
 // works whichever output niri gives the keyboard to.
@@ -12,7 +13,7 @@ WlSessionLockSurface {
 
     color: Theme.bg
 
-    readonly property string wallpaper: context.wallpapers[screen?.name ?? ""] ?? ""
+    readonly property string wallpaper: WallpaperState.path
 
     Item {
         anchors.fill: parent

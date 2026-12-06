@@ -4,7 +4,7 @@ import Quickshell.Io
 import Quickshell.Services.Pam
 import qs.services
 
-// State shared by every monitor's surface: password buffer, PAM, wallpapers and
+// State shared by every monitor's surface: password buffer, PAM and
 // system figures. It only exists while locked.
 Scope {
     id: root
@@ -26,8 +26,6 @@ Scope {
     property string faceState: "off"
     property string faceError: ""       // why the last scan failed, shown by LockFace
     property bool _autoScanned: false   // one automatic scan per lock
-
-    property var wallpapers: ({})       // output name -> image path
 
     property real cpu: 0                // 0..1
     property real ram: 0
@@ -90,7 +88,6 @@ Scope {
         }
         Weather.refresh();
         Notifs.refresh();
-        wallProc.running = true;
         statsProc.running = true;
     }
 
@@ -204,21 +201,6 @@ Scope {
                 root.stopFace(true);
                 root.faceState = "failed";
                 root.faceError = FaceUnlock.problem;
-            }
-        }
-    }
-
-    Process {
-        id: wallProc
-        command: ["awww", "query"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const map = {};
-                for (const line of this.text.split("\n")) {
-                    const m = line.match(/([A-Za-z][A-Za-z-]*-\d+): \d+x\d+.*image: (.+)$/);
-                    if (m) map[m[1]] = m[2].trim();
-                }
-                root.wallpapers = map;
             }
         }
     }

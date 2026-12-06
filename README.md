@@ -27,9 +27,9 @@ panel costs 0 MB of QML, and there are no `while true; sleep` polling loops.
 - **Screenshot overlay**: freezes the screen, Region / Window / Fullscreen,
   annotations (brush, arrow, rectangle, text, blur, pixelate), copy / save /
   edit in Satty, shutter sound.
-- **Wallpaper colours**: `scripts/wallpaper.sh` sets the wallpaper
-  (awww / swww / swaybg) and builds the shell palette (matugen, wal or a
-  built-in extractor).
+- **Wallpaper**: drawn by Quickshell itself on the background layer with a
+  soft fade (no wallpaper daemon). The shell palette is extracted from it with
+  ImageMagick.
 - **Equalizer**: 10-band PipeWire filter-chain, edited live from the island.
 - **Settings window** (`Mod+S`): appearance, bar, control centre, desktop,
   launcher, lock, camera & face, performance.
@@ -54,24 +54,26 @@ backs things up before touching them.
 
 For a new machine, or to get the same desktop as the author.
 
-1. **Backs up** `~/.config/{niri,kitty,fish,nvim,fastfetch,matugen,satty,narcisus}`,
+1. **Backs up** `~/.config/{niri,kitty,fish,nvim,fastfetch,satty,narcisus}`,
    the PipeWire EQ file, `hypridle.conf` and `/etc/pam.d/narcisus-face` to
    `~/.config/narcisus-backup-YYYYMMDD_HHMMSS/` (with a `RESTORE.txt`).
 2. Makes sure the repo is reachable as `~/Narcisus` (every bind uses that path).
 3. Installs every package below from the Arch repos and the AUR (`paru` or
    `yay`; offers to bootstrap `paru-bin` if you have neither).
 4. Copies `dotfiles/*` into `~/.config/` (niri, kitty, fish, nvim, fastfetch with
-   the GIFs, matugen, satty) and links `niri/narcisus.kdl` next to the niri config.
+   the GIFs, satty) and links `niri/narcisus.kdl` next to the niri config.
    Your own `monitor.kdl` is kept if you have one.
-5. Copies the default wallpapers to `~/Pictures/Wallpapers/`, links
-   `~/.config/walls` to it, then runs `awww` + `matugen` (through
-   `scripts/wallpaper.sh`) so wallpaper and colours are active right away.
+5. Copies the bundled wallpapers (including `default.jpg`) to
+   `~/Pictures/Wallpapers/`, links `~/.config/walls` to it, sets
+   `wallpaperPath` in `~/.config/narcisus/settings.json` and builds the palette
+   with ImageMagick, so both are there as soon as niri and Quickshell start.
 6. Enables `ly@tty2.service` (and disables `getty@tty2`) and
    `power-profiles-daemon`.
 7. Installs the PipeWire EQ module and (optionally) the hypridle rules, and
    downloads the Neovim plugins pinned in `lazy-lock.json`.
-8. Asks `[y/N]` about **Face Unlock**: installs `howdy` and writes
-   `/etc/pam.d/narcisus-face` (`auth sufficient pam_python.so /lib/security/howdy/pam.py`).
+8. Asks `[y/N]` about **Face Unlock**: installs `howdy-git` and writes
+   `/etc/pam.d/narcisus-face` (`auth sufficient pam_howdy.so`, or the
+   `pam_python.so` line, depending on the module installed).
 9. Reloads niri and starts `qs -p ~/Narcisus`.
 
 ### 2) Update (Replace Old Config)
@@ -80,12 +82,13 @@ For a machine that already runs Narcisus.
 
 1. `git pull --ff-only` in `~/Narcisus` (the installer restarts itself if
    `install.sh` changed).
-2. Copies the current `~/.config/{niri,kitty,fish,nvim,fastfetch,matugen,satty}`
+2. Copies the current `~/.config/{niri,kitty,fish,nvim,fastfetch,satty}`
    to `/tmp/narcisus-last-update/` (temporary, cleared on reboot, so
    `~/.config` does not fill up with backups).
 3. **Deletes** those folders and copies the new ones from `dotfiles/`. Folders
    that are not in `dotfiles/` are never touched, and your `monitor.kdl` is kept.
-   Your Narcisus `settings.json` is kept too.
+   Your Narcisus `settings.json` is kept: only keys new in this version are
+   added. Old `awww`/`swww` lines are removed from the niri config.
 4. Offers to install packages the new version needs, then reloads niri
    (`niri msg action load-config-file`) and restarts Quickshell.
 
@@ -128,7 +131,7 @@ Put your own wallpapers in `~/Pictures/Wallpapers`, then press `Mod+O`.
 
 | Group | Packages |
 |---|---|
-| Core Wayland + shell | `niri` `quickshell` `awww` `matugen-bin` `xorg-xwayland` `xwayland-satellite` `xdg-desktop-portal-gnome` `xdg-desktop-portal-gtk` `polkit-gnome` `ly` `mako` `git` `python` `imagemagick` `curl` `xdg-utils` |
+| Core Wayland + shell | `niri` `quickshell` `xorg-xwayland` `xwayland-satellite` `xdg-desktop-portal-gnome` `xdg-desktop-portal-gtk` `polkit-gnome` `ly` `mako` `git` `python` `imagemagick` `curl` `xdg-utils` |
 | Audio, power, media | `pipewire` `wireplumber` `pipewire-pulse` `power-profiles-daemon` `qt6-multimedia` `qt6-multimedia-ffmpeg` `v4l-utils` `playerctl` `brightnessctl` |
 | Screenshot, utilities | `grim` `slurp` `satty` `wl-clipboard` `sound-theme-freedesktop` `libnotify` |
 | Terminal, editor, fonts | `kitty` `fish` `neovim` `fastfetch` `ttf-jetbrains-mono-nerd` `ttf-firacode-nerd` `ttf-material-symbols-variable-git` `zoxide` `eza` `trash-cli` `yazi` |
@@ -180,9 +183,9 @@ config/             Theme.qml, settings.example.json
 components/         small reusable QML pieces
 services/           event-driven data sources and state (Niri, Media, Network, ...)
 modules/            bar, island, keys, lock, screenshot, settings
-scripts/            screenshot, wallpaper, palette, EQ, greeting, toggles, camera FX
+scripts/            screenshot, wallpaper (IPC wrapper), palette, EQ, greeting, toggles, camera FX
 niri/               narcisus.kdl (binds + rules), config.example.kdl (base config)
-dotfiles/           niri, kitty, fish, nvim, fastfetch (+GIFs), matugen, satty, narcisus/settings.json
+dotfiles/           niri, kitty, fish, nvim, fastfetch (+GIFs), satty, narcisus/settings.json
 assets/wallpapers/  default wallpapers (copied to ~/Pictures/Wallpapers)
 pipewire/           narcisus-eq.conf (flat default; eq-apply.py rewrites the live copy)
 hypr/               hypridle.conf
@@ -196,6 +199,8 @@ keys, caches and backups as a safety net.
 
 ```sh
 qs -p ~/Narcisus ipc call island dashboard
+qs -p ~/Narcisus ipc call wallpaper random
+qs -p ~/Narcisus ipc call wallpaper set /absolute/path.jpg
 qs -p ~/Narcisus ipc call launcher toggle | clipboard | windows | desk
 qs -p ~/Narcisus ipc call media toggle
 qs -p ~/Narcisus ipc call camera toggle
@@ -213,8 +218,10 @@ Face Unlock uses a separate PAM service, so a failure cannot lock you out of
 login or sudo:
 
 ```sh
-./install.sh --face        # installs howdy, writes /etc/pam.d/narcisus-face
-sudo howdy add             # enrol your face
+./install.sh --fresh --face     # installs howdy-git, writes /etc/pam.d/narcisus-face
+v4l2-ctl --list-devices         # find your camera
+sudo EDITOR=nvim howdy config   # set device_path
+sudo howdy add                  # enrol your face
 ```
 
 then enable it in Settings → Camera & Face. Face models never belong in git
