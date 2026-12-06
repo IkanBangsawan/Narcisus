@@ -8,7 +8,9 @@
 #  Two modes (menu, or --fresh / --update):
 #
 #   1) Fresh Install   new machine, or "make it look exactly like the author's"
-#        backup → packages → dotfiles → services → default wallpaper + palette → start
+#        git pull → backup → wipe old configs + caches → packages → dotfiles →
+#        services → default wallpaper + palette → start. The backup is deleted
+#        when everything succeeds (kept on an error, or with --keep-backup).
 #   2) Update          sync the repo and replace the old configs
 #        git pull → short backup in /tmp/narcisus-last-update → delete the old
 #        config folders → copy dotfiles/ again → reload niri, restart Quickshell
@@ -25,7 +27,8 @@
 #        --no-packages  skip package installation
 #        --face         also install howdy + set up face unlock (Fresh)
 #        --no-face      never ask about face unlock
-#        --no-pull      Update: do not run git pull
+#        --no-pull      do not run git pull (Fresh and Update both pull first)
+#        --keep-backup  Fresh: keep the backup folder instead of deleting it
 #    -h, --help         this text
 #
 #  Env: HOWDY_PKG (default howdy-git), NARCISUS_DIR (default ~/Narcisus),
@@ -39,6 +42,7 @@ ORIG_ARGS=("$@")
 REPO_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 TARGET_DIR="${NARCISUS_DIR:-$HOME/Narcisus}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 STATE_DIR="$CONFIG_HOME/narcisus"
 NIRI_DIR="$CONFIG_HOME/niri"
 PW_DIR="$CONFIG_HOME/pipewire/pipewire.conf.d"
@@ -94,9 +98,10 @@ ASSUME_YES=0
 DRY_RUN=0
 SKIP_PKGS=0
 NO_PULL=0
+KEEP_BACKUP=0
 FACE=ask
 
-usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while (($#)); do
     case "$1" in
@@ -106,6 +111,7 @@ while (($#)); do
         -n|--dry-run) DRY_RUN=1 ;;
         --no-packages) SKIP_PKGS=1 ;;
         --no-pull) NO_PULL=1 ;;
+        --keep-backup) KEEP_BACKUP=1 ;;
         --face) FACE=yes ;;
         --no-face) FACE=no ;;
         -h|--help) usage; exit 0 ;;
@@ -287,7 +293,7 @@ ensure_repo_location() {
         note "Linked ~/Narcisus → $REPO_DIR"
     else
         warn "${TARGET_DIR/#$HOME/\~} already exists and is not this repo."
-        if ask "Move it into the backup folder and link this repo there instead?" n; then
+        if ask "Move it into the backup folder and link this repo there instead?" y; then
             run mkdir -p "$BACKUP_DIR"
             run mv "$TARGET_DIR" "$BACKUP_DIR/Narcisus.previous"
             run ln -s "$REPO_DIR" "$TARGET_DIR"
@@ -396,10 +402,10 @@ install_packages() {
 
     if [[ $MODE == fresh ]]; then
         info "${C_B}extras${C_R}: ${PKGS_EXTRA[*]}"
-        if ask "Install the extras (tofi, hyprlock, firefox, ollama for gen.nvim)?" n; then install_pkgs "${PKGS_EXTRA[@]}"; fi
+        if ask "Install the extras (tofi, hyprlock, firefox, ollama for gen.nvim)?" y; then install_pkgs "${PKGS_EXTRA[@]}"; fi
 
         info "${C_B}camera AR effects${C_R}: ${PKGS_CAMERA[*]}"
-        if ask "Install the optional AR camera effect packages (big download)?" n; then
+        if ask "Install the optional AR camera effect packages (big download)?" y; then
             install_pkgs "${PKGS_CAMERA[@]}"
             note "AR effects: if cam_fx.py reports missing models, see the README (Camera section)"
         fi
@@ -529,6 +535,8 @@ prepare_state() {
     done
     ok "folders ready"
 
+    # chmod must not show up as a "local change" that blocks git pull later.
+    if [[ -d $REPO_DIR/.git ]]; then run git -C "$REPO_DIR" config core.fileMode false || true; fi
     run chmod +x "$REPO_DIR"/install.sh "$REPO_DIR"/scripts/*.sh "$REPO_DIR"/scripts/*.py
     ok "scripts are executable"
 
@@ -688,9 +696,7 @@ setup_pipewire_hypridle() {
     if [[ -f $HYPR_DIR/hypridle.conf ]] && cmp -s "$HYPR_DIR/hypridle.conf" "$REPO_DIR/hypr/hypridle.conf"; then
         ok "hypridle.conf already matches"
     else
-        local def=y
-        [[ -f $HYPR_DIR/hypridle.conf ]] && def=n
-        if ask "Install Narcisus' hypridle.conf (old one is in the backup)?" "$def"; then
+        if ask "Install Narcisus' hypridle.conf?" y; then
             run mkdir -p "$HYPR_DIR"
             run cp "$REPO_DIR/hypr/hypridle.conf" "$HYPR_DIR/hypridle.conf"
             ok "hypridle.conf installed"
@@ -719,7 +725,7 @@ setup_face_unlock() {
         return 0
     fi
     if [[ $FACE == ask ]]; then
-        if ! ask "Install howdy and set up Face Unlock (optional, needs a webcam)?" n; then
+        if ! ask "Install howdy and set up Face Unlock (optional, needs a webcam)?" y; then
             info "skipped"
             return 0
         fi
@@ -771,7 +777,7 @@ try:
 except Exception:
     pass
 PY
-    if ask "Enrol your face now (sudo howdy add)?" n; then
+    if have_tty && ((ASSUME_YES == 0)) && ask "Enrol your face now (sudo howdy add)?" y; then
         run sudo howdy add || warn "enrolment failed; try again later with: sudo howdy add"
     fi
 }
@@ -805,10 +811,50 @@ reload_and_start() {
     fi
 }
 
+# ── Fresh: clean slate ────────────────────────────────────────────────────────
+# Everything old that Narcisus owns is removed (the backup was made just before).
+# The dotfiles/ folders are replaced by deploy_dir (your own monitor.kdl survives).
+wipe_old() {
+    step "Removing old configs and caches"
+    if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
+        # A running shell would write its old settings back over the clean ones.
+        run pkill -x quickshell || true
+        run pkill -x qs || true
+        run pkill -x awww-daemon || true
+        run pkill -x swww-daemon || true
+        sleep 0.5
+    fi
+    run rm -rf "$STATE_DIR" "$CONFIG_HOME/awww" "$CONFIG_HOME/swww"
+    run rm -f "$PW_DIR/narcisus-eq.conf" "$HYPR_DIR/hypridle.conf"
+    local c
+    for c in quickshell narcisus awww swww; do
+        run rm -rf "$CACHE_HOME/$c"
+    done
+    ok "old settings, EQ, hypridle.conf and caches (quickshell, narcisus, awww, swww) removed"
+}
+
+# Fresh: the backup only protects a failed install. When everything went through
+# it is deleted; --keep-backup keeps it. A moved old ~/Narcisus folder (inside the
+# backup) is never deleted automatically.
+drop_backup() {
+    [[ -d $BACKUP_DIR ]] || return 0
+    if ((KEEP_BACKUP)); then
+        note "Backup kept: ${BACKUP_DIR/#$HOME/\~} (RESTORE.txt inside)"
+    elif [[ -e $BACKUP_DIR/Narcisus.previous ]]; then
+        warn "the backup holds your previous ~/Narcisus folder, so it was NOT deleted"
+        note "Backup kept (old ~/Narcisus inside): ${BACKUP_DIR/#$HOME/\~}"
+    else
+        run rm -rf "$BACKUP_DIR"
+        ok "install succeeded: backup deleted (--keep-backup keeps it next time)"
+    fi
+}
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  MODE 1 — Fresh Install
 # ══════════════════════════════════════════════════════════════════════════════
 do_fresh() {
+    update_repo
+
     step "Backing up current configs → ${BACKUP_DIR/#$HOME/\~}"
     local d
     for d in "${DOT_DIRS[@]}"; do backup "$CONFIG_HOME/$d"; done
@@ -820,10 +866,10 @@ do_fresh() {
         info "nothing to back up (fresh machine)"
     else
         write_restore_notes
-        note "Backup: ${BACKUP_DIR/#$HOME/\~} (RESTORE.txt inside)"
     fi
 
     ensure_repo_location
+    wipe_old
     install_packages
     prepare_state
 
@@ -842,6 +888,7 @@ do_fresh() {
     apply_wallpaper_now
 
     reload_and_start
+    drop_backup
 }
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -863,16 +910,31 @@ update_repo() {
         info "[dry-run] git -C $REPO_DIR pull --ff-only"
         return 0
     fi
+    # install.sh chmods the scripts; that alone must never block a pull.
+    git -C "$REPO_DIR" config core.fileMode false 2>/dev/null || true
+    local pulled=0
     if git -C "$REPO_DIR" pull --ff-only; then
+        pulled=1
+    elif [[ -n "$(git -C "$REPO_DIR" status --porcelain 2>/dev/null)" ]]; then
+        warn "git pull failed and the repo has local changes: stashing them, then trying once more"
+        if git -C "$REPO_DIR" stash push -u -m "narcisus-install-$TS" >/dev/null 2>&1 \
+           && git -C "$REPO_DIR" pull --ff-only; then
+            pulled=1
+            note "Your local repo changes are in: git -C ~/Narcisus stash list (narcisus-install-$TS)"
+        fi
+    fi
+    if ((pulled)); then
         ok "git pull done"
     else
-        warn "git pull failed (local changes or no network): continuing with the files you have"
+        warn "THE REPOSITORY WAS NOT UPDATED (no network, or the local history differs)."
+        warn "Installing the files you already have: they may be an OLD version."
+        note "git pull failed: run 'git -C ~/Narcisus pull' by hand, then ./install.sh again"
         return 0
     fi
     after="$(sha256sum "$REPO_DIR/install.sh" | cut -d' ' -f1)"
     if [[ $before != "$after" ]]; then
         info "install.sh itself was updated: restarting with the new version"
-        exec bash "$REPO_DIR/install.sh" "${ORIG_ARGS[@]}" --update --no-pull
+        exec bash "$REPO_DIR/install.sh" "${ORIG_ARGS[@]}" "--$MODE" --no-pull
     fi
 }
 

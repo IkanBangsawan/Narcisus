@@ -15,7 +15,9 @@ Singleton {
     readonly property string bundled: Quickshell.shellPath("assets/wallpapers/default.jpg")
     readonly property string home: Quickshell.env("HOME")
 
-    // $NARCISUS_WALLS, else ~/.config/walls; ~/Pictures/Wallpapers if that is missing.
+    // $NARCISUS_WALLS, else ~/.config/walls; ~/Pictures/Wallpapers when that folder
+    // is missing OR has no pictures in it (an empty ~/.config/walls used to make
+    // Mod+O do nothing).
     readonly property string dir: Quickshell.env("NARCISUS_WALLS") || home + "/.config/walls"
     readonly property string fallbackDir: home + "/Pictures/Wallpapers"
 
@@ -36,9 +38,9 @@ Singleton {
     Process {
         id: pick
         command: ["sh", "-c",
-            "d=\"$1\"; [ -d \"$d\" ] || d=\"$2\"; "
-            + "find -L \"$d\" -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \\) "
-            + "| grep -Fxv -- \"$3\" | shuf -n1",
+            "imgs() { find -L \"$1\" -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \\) 2>/dev/null; }; "
+            + "l=$(imgs \"$1\"); [ -n \"$l\" ] || l=$(imgs \"$2\"); "
+            + "printf '%s\\n' \"$l\" | grep -Fxv -- \"$3\" | shuf -n1",
             "sh", root.dir, root.fallbackDir, root.path]
         stdout: StdioCollector {
             onStreamFinished: {

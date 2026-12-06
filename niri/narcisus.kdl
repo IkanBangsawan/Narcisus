@@ -45,7 +45,8 @@ binds {
     Mod+Shift+A hotkey-overlay-title="Run an Application: tofi" { spawn "bash" "-c" "tofi-drun --drun-launch=true || pkill tofi-drun"; }
 
     // Wallpaper: random image from ~/.config/walls (or $NARCISUS_WALLS) + shell colours
-    Mod+o hotkey-overlay-title="Random Wallpaper" { spawn-sh "qs -p ~/Narcisus ipc call wallpaper random"; }
+    // If the call fails (shell not running, or an old Narcisus without the wallpaper target) say so instead of doing nothing.
+    Mod+o hotkey-overlay-title="Random Wallpaper" { spawn-sh "qs -p ~/Narcisus ipc call wallpaper random || notify-send -a Narcisus 'Wallpaper' 'Narcisus is not running or is out of date. Run: qs -n -p ~/Narcisus  or  ./install.sh --update'"; }
 
     // Volume
     alt+f allow-when-locked=true                { spawn "swayosd-client" "--output-volume" "raise"; }
