@@ -161,8 +161,9 @@ Singleton {
     function setWallpaper(path) { WallpaperState.set(path); }
 
     // Unified screenshot overlay (modules/screenshot). mode: region | window | fullscreen.
+    // Called from island UI: the island folds first (see ShotState.begin).
     function screenshot(mode) {
-        ShotState.begin(mode || "region");
+        ShotState.begin(mode || "region", true);
     }
 
     // Power

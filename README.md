@@ -32,7 +32,12 @@ panel costs 0 MB of QML, and there are no `while true; sleep` polling loops.
   ImageMagick.
 - **Equalizer**: 10-band PipeWire filter-chain, edited live from the island.
 - **Settings window** (`Mod+S`): appearance, bar, control centre, desktop,
-  launcher, lock, camera & face, performance.
+  launcher, lock, camera & face, performance, sleep & lock.
+- **Sleep & Lock + Keep awake**: Settings > Sleep & Lock sets the dim / lock /
+  screen-off / suspend timers (hypridle rules rewritten and restarted by the
+  shell). **Keep awake** (coffee button in the dashboard header, the Keep awake
+  tile, or `ipc call idle toggle`) holds a `systemd-inhibit` idle lock, so
+  hypridle waits; a small coffee cup shows next to the clock while it is on.
 
 ## Install
 
@@ -80,8 +85,8 @@ For a new machine, or to get the same desktop as the author.
 
 For a machine that already runs Narcisus.
 
-1. `git pull --ff-only` in `~/Narcisus` (the installer restarts itself if
-   `install.sh` changed).
+1. `git pull --rebase --autostash` in `~/Narcisus` (local edits are stashed and
+   restored; the installer restarts itself if `install.sh` changed).
 2. Copies the current `~/.config/{niri,kitty,fish,nvim,fastfetch,satty}`
    to `/tmp/narcisus-last-update/` (temporary, cleared on reboot, so
    `~/.config` does not fill up with backups).
@@ -206,6 +211,7 @@ qs -p ~/Narcisus ipc call media toggle
 qs -p ~/Narcisus ipc call camera toggle
 qs -p ~/Narcisus ipc call screenshot open | region | window | fullscreen
 qs -p ~/Narcisus ipc call settings toggle
+qs -p ~/Narcisus ipc call idle toggle | on | off     # Keep awake
 qs -p ~/Narcisus ipc call lock lock
 ```
 

@@ -63,6 +63,17 @@ Singleton {
     // (GPU, inside QML) or blur | stage | shades | crown | sparkle | ears | halo (AR, scripts/cam_fx.py).
     property alias cameraEffect: saved.cameraEffect
 
+    // Sleep & Lock timers in seconds, 0 = off (services/IdleState.qml writes them into
+    // ~/.config/hypr/hypridle.conf). Keep awake itself is NOT saved; keepAwakeMinutes is
+    // its auto-off (0 = until turned off). awakeSeeded: the header button was added once.
+    property alias idleDim: saved.idleDim
+    property alias idleLock: saved.idleLock
+    property alias idleScreenOff: saved.idleScreenOff
+    property alias idleSleep: saved.idleSleep
+    property alias idleSkipAudio: saved.idleSkipAudio
+    property alias keepAwakeMinutes: saved.keepAwakeMinutes
+    property alias awakeSeeded: saved.awakeSeeded
+
     // Face unlock on the lock screen (services/FaceUnlock.qml, modules/lock/). Needs howdy.
     property alias faceUnlock: saved.faceUnlock
 
@@ -90,6 +101,13 @@ Singleton {
     Component.onCompleted: {
         if (barLeft.includes("title")) barLeft = barLeft.map(m => m === "title" ? "music" : m);
         if (barRight.includes("title")) barRight = barRight.map(m => m === "title" ? "music" : m);
+
+        // Keep awake: put its button on a saved dashboard header once. Take it off
+        // in Settings > Control Centre and it stays off.
+        if (!awakeSeeded) {
+            awakeSeeded = true;
+            if (!topLeft.includes("awake") && !topRight.includes("awake")) topRight = ["awake"].concat(topRight);
+        }
     }
 
     readonly property var petStyles: ({
@@ -153,7 +171,7 @@ Singleton {
             property int ccRows: 8
             property var ccLayout: null
             property var topLeft: ["keys", "packages", "calendar", "notes", "calc", "games", "pet", "camera"]
-            property var topRight: ["settings", "lock", "logout", "reboot", "poweroff"]
+            property var topRight: ["awake", "settings", "lock", "logout", "reboot", "poweroff"]
             property string launcherOrder: "use"
             property int launcherResults: 8
             property bool launcherFits: true
@@ -170,6 +188,13 @@ Singleton {
             property bool cameraMirror: true
             property bool cameraFlip: false
             property string cameraEffect: "natural"
+            property int idleDim: 30
+            property int idleLock: 60
+            property int idleScreenOff: 300
+            property int idleSleep: 900
+            property bool idleSkipAudio: true
+            property int keepAwakeMinutes: 0
+            property bool awakeSeeded: false
             property bool faceUnlock: false
             property string lockCharStyle: "caelestia"
         }

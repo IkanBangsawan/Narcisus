@@ -40,6 +40,10 @@ Singleton {
     property int pkgTab: 0
     property bool keyWindowOpen: false
 
+    // Monitor the Settings window is on ("" = closed). The click-away windows on
+    // the OTHER monitors read it (modules/settings/AwayWindow.qml).
+    property string settingsOutput: ""
+
     // Lets any page close the island (e.g. before opening an external window).
     signal closeRequested()
 

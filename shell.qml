@@ -55,6 +55,19 @@ ShellRoot {
         SettingsWindow {}
     }
 
+    // Settings: a transparent click-away window on every OTHER monitor, so a click
+    // anywhere outside the card closes it. Same 0 MB rule: only while Settings is open.
+    LazyLoader {
+        active: Prefs.windowOpen
+
+        Variants {
+            model: Quickshell.screens
+            delegate: Component {
+                AwayWindow {}
+            }
+        }
+    }
+
     LazyLoader {
         active: IslandState.keyWindowOpen
 
@@ -152,6 +165,7 @@ ShellRoot {
     // qs -p ~/Narcisus ipc call screenshot open | region | window | fullscreen
     // All open the same unified overlay (frozen frame + dock), just with another
     // starting selection. The same call again while it is up cancels it.
+    // An open island (Camera, dashboard, an error...) is NOT closed: it is in the picture.
     IpcHandler {
         target: "screenshot"
 
@@ -168,5 +182,15 @@ ShellRoot {
         function toggle(): void {
             Prefs.windowOpen = !Prefs.windowOpen;
         }
+    }
+
+    // qs -p ~/Narcisus ipc call idle toggle | on | off
+    // Keep awake (services/IdleState.qml). Not saved: off again after a restart.
+    IpcHandler {
+        target: "idle"
+
+        function toggle(): void { IdleState.toggleKeepAwake(); }
+        function on(): void { IdleState.setKeepAwake(true); }
+        function off(): void { IdleState.setKeepAwake(false); }
     }
 }

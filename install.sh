@@ -907,28 +907,19 @@ update_repo() {
     local before after
     before="$(sha256sum "$REPO_DIR/install.sh" | cut -d' ' -f1)"
     if ((DRY_RUN)); then
-        info "[dry-run] git -C $REPO_DIR pull --ff-only"
+        info "[dry-run] git -C $REPO_DIR pull --rebase --autostash"
         return 0
     fi
     # install.sh chmods the scripts; that alone must never block a pull.
     git -C "$REPO_DIR" config core.fileMode false 2>/dev/null || true
-    local pulled=0
-    if git -C "$REPO_DIR" pull --ff-only; then
-        pulled=1
-    elif [[ -n "$(git -C "$REPO_DIR" status --porcelain 2>/dev/null)" ]]; then
-        warn "git pull failed and the repo has local changes: stashing them, then trying once more"
-        if git -C "$REPO_DIR" stash push -u -m "narcisus-install-$TS" >/dev/null 2>&1 \
-           && git -C "$REPO_DIR" pull --ff-only; then
-            pulled=1
-            note "Your local repo changes are in: git -C ~/Narcisus stash list (narcisus-install-$TS)"
-        fi
-    fi
-    if ((pulled)); then
+    # --autostash: local edits are stashed, the pull is rebased on top, the edits come back.
+    if git -C "$REPO_DIR" pull --rebase --autostash; then
         ok "git pull done"
     else
+        git -C "$REPO_DIR" rebase --abort 2>/dev/null || true
         warn "THE REPOSITORY WAS NOT UPDATED (no network, or the local history differs)."
         warn "Installing the files you already have: they may be an OLD version."
-        note "git pull failed: run 'git -C ~/Narcisus pull' by hand, then ./install.sh again"
+        note "git pull failed: run 'git -C ~/Narcisus pull --rebase --autostash' by hand, then ./install.sh again"
         return 0
     fi
     after="$(sha256sum "$REPO_DIR/install.sh" | cut -d' ' -f1)"

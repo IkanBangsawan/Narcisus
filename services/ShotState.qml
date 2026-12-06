@@ -14,6 +14,10 @@ import Quickshell.Io
 // switching between them is instant. Nothing polls and no timer runs while idle.
 //
 //   qs -p ~/Narcisus ipc call screenshot open | region | window | fullscreen
+//
+// An island that is open (dashboard, Camera page with its live webcam, an error
+// notice, ...) STAYS OPEN and is part of the picture, so it can be captured. Only
+// the island's own Screenshot button asks begin() to fold it first.
 Singleton {
     id: root
 
@@ -31,7 +35,10 @@ Singleton {
     readonly property string script: Quickshell.shellPath("scripts/screenshot.sh")
 
     // mode: region | window | fullscreen. Calling it again while the overlay is up closes it.
-    function begin(m) {
+    // closeIsland: true only when the call comes FROM the island (its Screenshot
+    // button): the island would be in the way of what you wanted to shoot. A
+    // keybind / IPC call leaves it open so you can capture it.
+    function begin(m, closeIsland) {
         if (active) { end(); return; }
         if (busy) return;
 
@@ -41,9 +48,9 @@ Singleton {
         frozen = dir + "/frozen-" + Date.now() + ".png";
         busy = true;
 
-        // An island that is still open would end up in the picture: let it fold first.
+        // From the island's own button: let it fold first (0.6 s) so it is not in the picture.
         let wait = 0;
-        if (IslandState.islandOpen) {
+        if (closeIsland === true && IslandState.islandOpen) {
             IslandState.closeRequested();
             wait = 0.6;
         }

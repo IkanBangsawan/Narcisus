@@ -65,17 +65,20 @@ Item {
         if (b.confirm && armed !== id) { armed = id; return; }
         armed = "";
         if (id === "keys" || id === "packages") IslandState.mode = id;
-        // Unified screenshot overlay: ShotState folds the island first, then freezes the screen.
-        else if (id === "screenshot") ShotState.begin("region");
+        // Unified screenshot overlay: from THIS button the island folds first (true), then the screen freezes.
+        // A keybind (Print, Mod+Shift+S) leaves the island open instead.
+        else if (id === "screenshot") ShotState.begin("region", true);
         else if (appPage[id] !== undefined) IslandState.openApp(appPage[id]);
         else if (id === "night") SysState.toggleNight();
         else if (id === "silent") SysState.toggleDnd();
+        else if (id === "awake") IdleState.toggleKeepAwake();
         else if (id === "settings") { IslandState.closeRequested(); Prefs.windowOpen = true; }
         else { IslandState.closeRequested(); SysState[id](); }
     }
 
     function isOn(id) {
-        return id === "night" ? SysState.night : id === "silent" ? SysState.dnd : false;
+        return id === "night" ? SysState.night : id === "silent" ? SysState.dnd
+            : id === "awake" ? IdleState.keepAwake : false;
     }
 
     component TopButton: IconButton {
@@ -495,6 +498,15 @@ Item {
                 active: SysState.profile !== "" && SysState.profile !== "balanced"
                 subtitle: SysState.profileBusy ? "Switching…" : SysState.profileLabel
                 onToggled: SysState.cycleProfile()
+            }
+            ToggleTile {
+                visible: 6 < tiles.cap
+                width: DashLayout.cellW; height: DashLayout.cellH
+                icon: "\uf0f4"   // coffee
+                title: "Keep awake"
+                active: IdleState.keepAwake
+                subtitle: active ? IdleState.limitLabel : "Off"
+                onToggled: IdleState.toggleKeepAwake()
             }
         }
     }

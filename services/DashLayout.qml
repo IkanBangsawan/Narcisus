@@ -123,6 +123,7 @@ Singleton {
         screenshot: { name: "Screenshot", icon: "" },
         night:    { name: "Night light", icon: "" },
         silent:   { name: "Silent",      icon: "" },
+        awake:    { name: "Keep awake",  icon: "" },
         settings: { name: "Settings",    icon: "" },
         lock:     { name: "Lock",        icon: "" },
         logout:   { name: "Log out",     icon: "", confirm: true },
@@ -143,6 +144,6 @@ Singleton {
 
     function restoreTopRow() {
         Prefs.topLeft = ["keys", "packages", "calendar", "notes", "calc", "games", "pet", "camera"];
-        Prefs.topRight = ["settings", "lock", "logout", "reboot", "poweroff"];
+        Prefs.topRight = ["awake", "settings", "lock", "logout", "reboot", "poweroff"];
     }
 }

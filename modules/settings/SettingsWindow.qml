@@ -10,6 +10,8 @@ import qs.services
 // Niri has no focus grab, so this is a full-screen transparent layer window
 // (WlrLayer.Overlay) with the card on top: a click on the empty part, or Esc,
 // closes it. (A FloatingWindow cannot do that: it has no "outside".)
+// Other monitors get a transparent click-away window too (AwayWindow.qml, loaded
+// from shell.qml), so a click ANYWHERE outside the card closes Settings.
 // Loaded via LazyLoader in shell.qml; only the open page exists, 0 MB when closed.
 PanelWindow {
     id: win
@@ -38,7 +40,10 @@ PanelWindow {
                 break;
             }
         }
+        IslandState.settingsOutput = out;
     }
+
+    Component.onDestruction: IslandState.settingsOutput = ""
 
     // Fade / settle-in of the card (0 -> 1, instant in battery mode).
     property real appear: 0
@@ -58,7 +63,8 @@ PanelWindow {
         { name: "Desktop",     icon: "", file: "DesktopPage.qml" },
         { name: "Appearance", icon: "", file: "AppearancePage.qml" },
         { name: "Camera & Face", icon: "\uf030", file: "FacePage.qml" },
-        { name: "Lock Screen", icon: "", file: "LockPage.qml" }
+        { name: "Lock Screen", icon: "", file: "LockPage.qml" },
+        { name: "Sleep & Lock", icon: "\uf186", file: "SleepPage.qml" }
     ]
 
     FocusScope {
