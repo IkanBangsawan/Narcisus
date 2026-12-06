@@ -5,13 +5,13 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
 
-// System state that has no event source: power profile (tuned),
+// System state that has no event source: power profile (power-profiles-daemon),
 // focus mode (mako), night light, brightness, wallpaper.
 // Queried ONCE when the dashboard opens (refresh()), not polled.
 Singleton {
     id: root
 
-    property string profile: ""      // tuned profile
+    property string profile: ""      // powerprofilesctl profile: power-saver | balanced | performance
     property bool dnd: false         // mako mode do-not-disturb
     property bool night: false       // hyprsunset
     property int brightness: -1      // %; -1 = no backlight
@@ -22,7 +22,9 @@ Singleton {
     readonly property alias profileBusy: profileProc.running
 
     readonly property string profileLabel: profile === "" ? "Unavailable"
-        : profile.replace("throughput-", "")
+        : profile === "power-saver" ? "Battery"
+        : profile === "performance" ? "Performance"
+        : profile === "balanced" ? "Balanced" : profile
 
     function refresh() {
         query.running = true;
@@ -33,7 +35,7 @@ Singleton {
             const i = line.indexOf(":");
             if (i < 0) continue;
             const k = line.slice(0, i), v = line.slice(i + 1).trim();
-            if (k === "TUNED") {
+            if (k === "PROFILE") {
                 profile = v;
                 syncMode(v);
             }
@@ -46,17 +48,19 @@ Singleton {
 
     // Performance mode (Settings window)
 
-    readonly property var tunedNames: ({
-        powersave: "powersave", balanced: "balanced", performance: "throughput-performance"
+    // Prefs.perfMode ids (kept, so saved settings and the Battery-mode effects
+    // elsewhere in the shell keep working) -> powerprofilesctl profile names.
+    readonly property var ppdNames: ({
+        powersave: "power-saver", balanced: "balanced", performance: "performance"
     })
     readonly property alias modeBusy: modeProc.running
     property string _applying: ""
 
-    // Keep the mode in step with changes made elsewhere (tuned-adm, Power tile).
+    // Keep the mode in step with changes made elsewhere (powerprofilesctl, Power tile).
     function syncMode(v) {
         if (modeProc.running) return;
-        for (const mode in tunedNames)
-            if (tunedNames[mode] === v) Prefs.perfMode = mode;
+        for (const mode in ppdNames)
+            if (ppdNames[mode] === v) Prefs.perfMode = mode;
     }
 
     function setPerfMode(mode) {
@@ -66,7 +70,7 @@ Singleton {
 
     function applyMode() {
         _applying = Prefs.perfMode;
-        modeProc.command = ["tuned-adm", "profile", tunedNames[_applying]];
+        modeProc.command = ["powerprofilesctl", "set", ppdNames[_applying]];
         modeProc.running = true;
     }
 
@@ -79,7 +83,7 @@ Singleton {
         })
     }
 
-    // UPower signal, no polling.
+    // UPower signal, no polling: charger plugged / unplugged -> powerprofilesctl set.
     Connections {
         target: UPower
         enabled: Prefs.autoBattery
@@ -88,10 +92,18 @@ Singleton {
         }
     }
 
+    // Turning Auto on applies the matching profile right away.
+    Connections {
+        target: Prefs
+        function onAutoBatteryChanged() {
+            if (Prefs.autoBattery) root.setPerfMode(UPower.onBattery ? "powersave" : "balanced");
+        }
+    }
+
     Process {
         id: query
         command: ["sh", "-c",
-            "echo \"TUNED:$(tuned-adm active 2>/dev/null | sed 's/.*: //')\";"
+            "echo \"PROFILE:$(powerprofilesctl get 2>/dev/null)\";"
             + "echo \"MODE:$(makoctl mode 2>/dev/null | tr '\\n' ' ')\";"
             + "echo \"NIGHT:$(pgrep -x hyprsunset >/dev/null && echo 1 || echo 0)\";"
             + "echo \"BRIGHT:$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')\";"
@@ -111,7 +123,7 @@ Singleton {
     // A Process (not detached) so the new profile is read after the switch is done.
     Process {
         id: profileProc
-        command: ["bash", root.scripts + "tuned.sh", "toggle"]
+        command: ["bash", root.scripts + "power-profile.sh", "toggle"]
         onExited: query.running = true
     }
 

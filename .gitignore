@@ -83,3 +83,25 @@ narcisus-backup-*/
 # Local AI / tooling notes
 .claude/
 nohup.out
+
+# ── Tracked on purpose (must stay LAST: later rules win) ────────────
+# dotfiles/ is what install.sh copies onto a new machine, and
+# assets/wallpapers/ are the default wallpapers. The rules above would
+# otherwise hide settings.json, monitor.kdl and the fastfetch GIFs. The secret
+# rules above (.env, *.key, *.pem, secrets*, howdy/...) still apply in dotfiles/.
+!dotfiles/narcisus/settings.json
+!dotfiles/niri/monitor.kdl
+!dotfiles/fastfetch/gifs/
+!dotfiles/fastfetch/gifs/*.gif
+!assets/
+!assets/wallpapers/
+!assets/wallpapers/*
+
+# ...but never track what is generated or bound to one machine
+dotfiles/fish/fish_variables
+dotfiles/fish/completions/copilot.fish
+dotfiles/fastfetch/spacer.txt
+dotfiles/**/*.bak
+dotfiles/**/*.orig
+dotfiles/**/__pycache__/
+dotfiles/**/.git/

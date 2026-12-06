@@ -3,7 +3,7 @@ import qs.config
 import qs.components
 import qs.services
 
-// Battery / Balanced / Performance: tuned profile + how lively the shell is.
+// Battery / Balanced / Performance: power-profiles-daemon profile + how lively the shell is.
 Column {
     id: root
 
@@ -13,11 +13,11 @@ Column {
 
     readonly property var modes: [
         { id: "powersave",   icon: "", name: "Battery",
-          info: "tuned: powersave · no animations, pet doesn't blink, slower media progress" },
+          info: "power-saver · no animations, pet doesn't blink, slower media progress" },
         { id: "balanced",    icon: "", name: "Balanced",
-          info: "tuned: balanced · normal animations" },
+          info: "balanced · normal animations" },
         { id: "performance", icon: "", name: "Performance",
-          info: "tuned: throughput-performance · normal animations" }
+          info: "performance · normal animations" }
     ]
 
     SectionTitle { text: "Performance mode" }
@@ -73,7 +73,7 @@ Column {
 
     Txt {
         text: SysState.modeBusy ? "Switching…"
-            : "Active tuned profile: " + (SysState.profile || "unavailable")
+            : "Active power profile: " + (SysState.profile || "unavailable")
         color: Theme.textDim
         font.pixelSize: 11
     }

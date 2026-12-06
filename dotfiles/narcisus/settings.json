@@ -1,0 +1,135 @@
+{
+    "autoBattery": false,
+    "barLeft": [
+        "workspaces",
+        "music"
+    ],
+    "barRight": [
+        "tray",
+        "network",
+        "volume",
+        "battery"
+    ],
+    "barStyle": "island",
+    "cameraDevice": "",
+    "cameraEffect": "natural",
+    "cameraFlip": false,
+    "cameraMirror": true,
+    "ccCols": 6,
+    "ccLayout": [
+        {
+            "h": 4,
+            "id": "toggles",
+            "w": 2,
+            "x": 0,
+            "y": 0
+        },
+        {
+            "h": 1,
+            "id": "brightness",
+            "w": 2,
+            "x": 0,
+            "y": 6
+        },
+        {
+            "h": 1,
+            "id": "volume",
+            "w": 2,
+            "x": 0,
+            "y": 7
+        },
+        {
+            "h": 2,
+            "id": "media",
+            "w": 2,
+            "x": 4,
+            "y": 0
+        },
+        {
+            "h": 3,
+            "id": "weather",
+            "w": 2,
+            "x": 2,
+            "y": 0
+        },
+        {
+            "h": 6,
+            "id": "notifications",
+            "w": 2,
+            "x": 4,
+            "y": 2
+        },
+        {
+            "h": 2,
+            "id": "appearance",
+            "w": 2,
+            "x": 0,
+            "y": 4
+        },
+        {
+            "h": 5,
+            "id": "calendar",
+            "w": 2,
+            "x": 2,
+            "y": 3
+        }
+    ],
+    "ccRows": 8,
+    "clipboardImages": true,
+    "clipboardKeep": 100,
+    "clipboardWatch": false,
+    "eqBands": [
+        -2,
+        -2,
+        -1,
+        1,
+        3,
+        3,
+        2,
+        1,
+        0,
+        -1
+    ],
+    "eqPreset": "vocal",
+    "faceUnlock": false,
+    "greetingScene": "random",
+    "ground": "classic",
+    "islandShape": "notch",
+    "launcherFits": true,
+    "launcherKept": [],
+    "launcherOrder": "use",
+    "launcherResults": 8,
+    "launcherSearchUrl": "https://duckduckgo.com/?q=",
+    "launcherSigils": {
+        "calculate": "=",
+        "clipboard": ";",
+        "desk": ">",
+        "windows": "'"
+    },
+    "lockCharStyle": "dots",
+    "perfMode": "powersave",
+    "petStyle": "creature",
+    "sides": "capsules",
+    "themeMode": "adaptive",
+    "topLeft": [
+        "keys",
+        "packages",
+        "calendar",
+        "notes",
+        "calc",
+        "games",
+        "pet"
+    ],
+    "topRight": [
+        "settings",
+        "lock",
+        "reboot",
+        "logout",
+        "poweroff"
+    ],
+    "uiScale": 1.25,
+    "weatherLat": -0.8917,
+    "weatherLon": 119.8707,
+    "weatherPlace": "Palu",
+    "wsStyle": "dots"
+}

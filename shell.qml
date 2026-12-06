@@ -15,8 +15,12 @@ ShellRoot {
     id: root
 
     // Reads the active power profile once at startup, and creates SysState so
-    // the "auto battery mode" listener exists.
-    Component.onCompleted: SysState.refresh()
+    // the "auto battery mode" listener exists. BatteryAlert listens to UPower
+    // (low / full battery, charger plugged): signals only, no polling.
+    Component.onCompleted: {
+        SysState.refresh();
+        BatteryAlert.init();
+    }
 
     // One bar per monitor (eDP-1, HDMI-A-1, ...).
     Variants {

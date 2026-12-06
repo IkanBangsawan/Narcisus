@@ -5,28 +5,34 @@
 #    git clone https://github.com/IkanBangsawan/Narcisus.git ~/Narcisus
 #    cd ~/Narcisus && ./install.sh
 #
-#  What it does (every step asks first, nothing outside $HOME is touched
-#  without sudo and an explicit "yes"):
-#    1. Backs up existing configs to ~/.config/narcisus-backup-YYYYMMDD_HHMMSS
-#    2. Makes sure the repo is reachable as ~/Narcisus (the path every bind uses)
-#    3. Installs packages from the Arch repos + AUR (paru or yay)
-#    4. Creates folders, copies a default settings.json, draws greeting scenes
-#    5. Links niri/narcisus.kdl into ~/.config/niri and includes it
-#    6. Installs the PipeWire EQ module and (optionally) the hypridle config
-#    7. Optionally writes /etc/pam.d/narcisus-face for howdy face unlock
-#    8. Reloads niri and starts `qs -p ~/Narcisus`
+#  Two modes (menu, or --fresh / --update):
+#
+#   1) Fresh Install   new machine, or "make it look exactly like the author's"
+#        backup → packages → dotfiles → services → wallpaper + palette → start
+#   2) Update          sync the repo and replace the old configs
+#        git pull → short backup in /tmp/narcisus-last-update → delete the old
+#        config folders → copy dotfiles/ again → reload niri, restart Quickshell
+#
+#  Dotfiles shipped in dotfiles/: niri, kitty, fish, nvim, fastfetch, matugen,
+#  satty (a folder that is not in the repo is never touched).
 #
 #  Options:
+#        --fresh        Fresh Install (skip the menu)
+#        --update       Update (skip the menu)
 #    -y, --yes          accept the default answer of every question
 #    -n, --dry-run      show what would happen, change nothing
 #        --no-packages  skip package installation
-#        --face         also install howdy + set up face unlock
+#        --face         also install howdy + set up face unlock (Fresh)
 #        --no-face      never ask about face unlock
+#        --no-pull      Update: do not run git pull
 #    -h, --help         this text
 #
-#  Env: HOWDY_PKG (default: howdy-git), NARCISUS_DIR (default: ~/Narcisus)
+#  Env: HOWDY_PKG (default howdy-git), NARCISUS_DIR (default ~/Narcisus),
+#       NARCISUS_WALLPAPERS (default ~/Pictures/Wallpapers)
 # ──────────────────────────────────────────────────────────────────────────────
 set -Eeuo pipefail
+
+ORIG_ARGS=("$@")
 
 # ── paths ─────────────────────────────────────────────────────────────────────
 REPO_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
@@ -37,48 +43,68 @@ NIRI_DIR="$CONFIG_HOME/niri"
 PW_DIR="$CONFIG_HOME/pipewire/pipewire.conf.d"
 HYPR_DIR="$CONFIG_HOME/hypr"
 PAM_FILE="/etc/pam.d/narcisus-face"
+DOTFILES_DIR="$REPO_DIR/dotfiles"
+WALL_SRC="$REPO_DIR/assets/wallpapers"
+WALL_DST="${NARCISUS_WALLPAPERS:-$HOME/Pictures/Wallpapers}"
+UPDATE_TMP="/tmp/narcisus-last-update"
 TS="$(date +%Y%m%d_%H%M%S)"
 BACKUP_DIR="$CONFIG_HOME/narcisus-backup-$TS"
 HOWDY_PKG="${HOWDY_PKG:-howdy-git}"
 
+# Folders under ~/.config that dotfiles/ replaces.
+DOT_DIRS=(niri kitty fish nvim fastfetch matugen satty)
+
 # ── packages ──────────────────────────────────────────────────────────────────
-# Core: what Narcisus needs to run (bar, island, screenshot, camera, palette).
+# Core Wayland + shell.
 PKGS_CORE=(
-    niri quickshell
+    niri quickshell awww matugen-bin
+    xorg-xwayland xwayland-satellite
+    xdg-desktop-portal-gnome xdg-desktop-portal-gtk polkit-gnome
+    ly mako
+    git python imagemagick curl xdg-utils
+)
+# Audio, power, camera, media keys.
+PKGS_MEDIA=(
+    pipewire wireplumber pipewire-pulse
+    power-profiles-daemon
     qt6-multimedia qt6-multimedia-ffmpeg v4l-utils
-    grim slurp satty wl-clipboard
-    sound-theme-freedesktop libnotify mako
-    matugen-bin kitty
+    playerctl brightnessctl
 )
-# Recommended: scripts and dashboard tiles call these.
-PKGS_RECOMMENDED=(
-    python imagemagick curl
-    pipewire pipewire-pulse wireplumber
-    brightnessctl playerctl networkmanager bluez-utils upower
-    hypridle hyprsunset swayosd awww cliphist
-    ttf-firacode-nerd xdg-utils
+# Screenshot and utilities.
+PKGS_UTIL=(grim slurp satty wl-clipboard sound-theme-freedesktop libnotify)
+# Terminal, shell, editor, fonts (+ what the fish/kitty configs call).
+PKGS_TERM=(
+    kitty fish neovim fastfetch
+    ttf-jetbrains-mono-nerd ttf-firacode-nerd ttf-material-symbols-variable-git
+    zoxide eza trash-cli yazi
 )
-# tuned conflicts with power-profiles-daemon: only added when that is absent.
-PKGS_POWER=(tuned)
-# Extras used by the default binds (Mod+Shift+A, Mod+;).
-PKGS_EXTRA=(tofi yazi hyprlock)
-# Optional: AR camera effects (crown, shades, halo...). python-mediapipe is AUR-only
-# and can lag behind new Python releases: if it fails, the plain camera still works.
+# Neovim: LSP servers (clangd, pyright, lua_ls) + treesitter builds.
+PKGS_NVIM=(clang gcc pyright lua-language-server tree-sitter-cli ripgrep unzip)
+# Dashboard tiles, idle, OSD, clipboard.
+PKGS_RECOMMENDED=(networkmanager bluez-utils upower hypridle hyprsunset swayosd cliphist)
+# Optional: default binds and gen.nvim.
+PKGS_EXTRA=(tofi hyprlock firefox ollama)
+# Optional: AR camera effects (python-mediapipe is AUR-only and can lag behind Python).
 PKGS_CAMERA=(python-opencv python-numpy python-mediapipe)
 
 # ── options ───────────────────────────────────────────────────────────────────
+MODE=""
 ASSUME_YES=0
 DRY_RUN=0
 SKIP_PKGS=0
+NO_PULL=0
 FACE=ask
 
 usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while (($#)); do
     case "$1" in
+        --fresh) MODE=fresh ;;
+        --update) MODE=update ;;
         -y|--yes) ASSUME_YES=1 ;;
         -n|--dry-run) DRY_RUN=1 ;;
         --no-packages) SKIP_PKGS=1 ;;
+        --no-pull) NO_PULL=1 ;;
         --face) FACE=yes ;;
         --no-face) FACE=no ;;
         -h|--help) usage; exit 0 ;;
@@ -111,6 +137,9 @@ on_err() {
     if [[ -d $BACKUP_DIR ]]; then
         printf '  Your previous configs are safe in: %s\n' "$BACKUP_DIR" >&2
         printf '  See %s/RESTORE.txt to roll back.\n' "$BACKUP_DIR" >&2
+    fi
+    if [[ $MODE == update && -d $UPDATE_TMP ]]; then
+        printf '  Your previous configs are in: %s\n' "$UPDATE_TMP" >&2
     fi
     exit "$code"
 }
@@ -149,7 +178,7 @@ run() {
     fi
 }
 
-# ── backup ────────────────────────────────────────────────────────────────────
+# ── backup (Fresh) ────────────────────────────────────────────────────────────
 declare -A BACKED=()
 
 backup() {
@@ -170,10 +199,11 @@ backup() {
         return 0
     fi
     mkdir -p "$(dirname "$dest")"
+    # -H: if ~/.config/<x> is a symlink (stow-style), save what it points to.
     if [[ -r $src ]]; then
-        cp -a "$src" "$dest"
+        cp -aH "$src" "$dest"
     else
-        sudo cp -a "$src" "$dest"
+        sudo cp -aH "$src" "$dest"
         sudo chown -R "$(id -u):$(id -g)" "$dest"
     fi
     printf '%s\t%s\n' "$src" "$dest" >>"$BACKUP_DIR/MANIFEST.tsv"
@@ -196,7 +226,7 @@ write_restore_notes() {
     } >"$BACKUP_DIR/RESTORE.txt"
 }
 
-# ── banner ────────────────────────────────────────────────────────────────────
+# ── banner + mode ─────────────────────────────────────────────────────────────
 printf '%s%s' "$C_B" "$C_MAG"
 cat <<'EOF'
 
@@ -209,50 +239,65 @@ EOF
 printf '%s' "$C_R"
 ((DRY_RUN)) && warn "dry-run: nothing will be changed"
 
-# ── 0. preflight ──────────────────────────────────────────────────────────────
+choose_mode() {
+    [[ -n $MODE ]] && return 0
+    if ((ASSUME_YES)) || ! have_tty; then
+        if [[ -f $STATE_DIR/settings.json ]]; then MODE=update; else MODE=fresh; fi
+        info "no mode given: using ${C_B}$MODE${C_R}"
+        return 0
+    fi
+    printf '  %sWhat do you want to do?%s\n\n' "$C_B" "$C_R"
+    printf '    %s1)%s Fresh Install              %sbackup · packages · dotfiles · services · wallpaper%s\n' "$C_GRN" "$C_R" "$C_DIM" "$C_R"
+    printf '    %s2)%s Update (Replace Old Config)  %sgit pull · wipe old configs · copy the new ones · reload%s\n\n' "$C_GRN" "$C_R" "$C_DIM" "$C_R"
+    local reply
+    while true; do
+        printf '  %s?%s Choose 1 or 2: ' "$C_CYN" "$C_R"
+        IFS= read -r reply </dev/tty || reply=""
+        case "$reply" in
+            1|fresh|f) MODE=fresh; return 0 ;;
+            2|update|u) MODE=update; return 0 ;;
+        esac
+    done
+}
+
+# ── preflight ─────────────────────────────────────────────────────────────────
 step "Checking the system"
 ((EUID != 0)) || die "Do not run this as root. Run it as your user; it asks for sudo when needed."
 command -v pacman >/dev/null || die "pacman not found: this installer is for Arch Linux (and Arch-based distros)."
 [[ -f $REPO_DIR/shell.qml ]] || die "shell.qml not found next to install.sh ($REPO_DIR). Run it from the Narcisus repo."
 command -v sudo >/dev/null || die "sudo is required."
 ok "Arch Linux, user $(id -un), repo at ${REPO_DIR/#$HOME/\~}"
-[[ -n ${NIRI_SOCKET:-} ]] && ok "running inside niri" || info "not inside a niri session (reload/start will be skipped)"
-
-# ── 1. backup ─────────────────────────────────────────────────────────────────
-step "Backing up current configs → ${BACKUP_DIR/#$HOME/\~}"
-backup "$NIRI_DIR"
-backup "$STATE_DIR"
-backup "$PW_DIR/narcisus-eq.conf"
-backup "$HYPR_DIR/hypridle.conf"
-backup "$PAM_FILE"
-if ((${#BACKED[@]} == 0)); then
-    info "nothing to back up (fresh install)"
-else
-    write_restore_notes
-    note "Backup: ${BACKUP_DIR/#$HOME/\~} (RESTORE.txt inside)"
+[[ -n ${NIRI_SOCKET:-} ]] && ok "running inside niri" || info "not inside a niri session (reload/restart will be skipped)"
+if [[ ! -f $DOTFILES_DIR/niri/config.kdl ]]; then
+    warn "dotfiles/ is empty. On the laptop you copy from, run: ./scripts/sync-dotfiles.sh"
+    warn "(then commit dotfiles/ and assets/). Falling back to niri/config.example.kdl."
 fi
+choose_mode
+ok "mode: ${C_B}${MODE}${C_R}"
 
-# ── 2. repo location ──────────────────────────────────────────────────────────
-step "Repository location"
-if [[ "$(readlink -f "$TARGET_DIR" 2>/dev/null || true)" == "$REPO_DIR" ]]; then
-    ok "${TARGET_DIR/#$HOME/\~} → $REPO_DIR"
-elif [[ ! -e $TARGET_DIR && ! -L $TARGET_DIR ]]; then
-    run ln -s "$REPO_DIR" "$TARGET_DIR"
-    ok "linked ${TARGET_DIR/#$HOME/\~} → $REPO_DIR (every bind uses ~/Narcisus)"
-    note "Linked ~/Narcisus → $REPO_DIR"
-else
-    warn "${TARGET_DIR/#$HOME/\~} already exists and is not this repo."
-    if ask "Move it into the backup folder and link this repo there instead?" n; then
-        run mkdir -p "$BACKUP_DIR"
-        run mv "$TARGET_DIR" "$BACKUP_DIR/Narcisus.previous"
+# ── repo location ─────────────────────────────────────────────────────────────
+ensure_repo_location() {
+    step "Repository location"
+    if [[ "$(readlink -f "$TARGET_DIR" 2>/dev/null || true)" == "$REPO_DIR" ]]; then
+        ok "${TARGET_DIR/#$HOME/\~} → $REPO_DIR"
+    elif [[ ! -e $TARGET_DIR && ! -L $TARGET_DIR ]]; then
         run ln -s "$REPO_DIR" "$TARGET_DIR"
-        ok "old folder moved to ${BACKUP_DIR/#$HOME/\~}/Narcisus.previous"
+        ok "linked ${TARGET_DIR/#$HOME/\~} → $REPO_DIR (every bind uses ~/Narcisus)"
+        note "Linked ~/Narcisus → $REPO_DIR"
     else
-        die "Binds and scripts expect the shell at ~/Narcisus. Clone it there, or move the old folder away."
+        warn "${TARGET_DIR/#$HOME/\~} already exists and is not this repo."
+        if ask "Move it into the backup folder and link this repo there instead?" n; then
+            run mkdir -p "$BACKUP_DIR"
+            run mv "$TARGET_DIR" "$BACKUP_DIR/Narcisus.previous"
+            run ln -s "$REPO_DIR" "$TARGET_DIR"
+            ok "old folder moved to ${BACKUP_DIR/#$HOME/\~}/Narcisus.previous"
+        else
+            die "Binds and scripts expect the shell at ~/Narcisus. Clone it there, or move the old folder away."
+        fi
     fi
-fi
+}
 
-# ── 3. packages ───────────────────────────────────────────────────────────────
+# ── packages ──────────────────────────────────────────────────────────────────
 AUR=""
 detect_aur() {
     if command -v paru >/dev/null; then AUR=paru
@@ -304,7 +349,7 @@ install_pkgs() {
         for p in "${todo[@]}"; do
             if pacman -Si "$p" &>/dev/null; then repo+=("$p"); else aur+=("$p"); fi
         done
-        ((${#repo[@]})) && run sudo pacman -S --needed "${repo[@]}" || true
+        if ((${#repo[@]})); then run sudo pacman -S --needed "${repo[@]}" || true; fi
         if ((${#aur[@]})); then
             warn "AUR packages skipped (no paru/yay): ${aur[*]}"
             note "Install later from AUR: ${aur[*]}"
@@ -329,177 +374,273 @@ install_pkgs() {
     fi
 }
 
-step "Packages"
-if ((SKIP_PKGS)); then
-    info "skipped (--no-packages)"
-else
+install_packages() {
+    step "Packages"
+    if ((SKIP_PKGS)); then
+        info "skipped (--no-packages)"
+        return 0
+    fi
     detect_aur
     if [[ -n $AUR ]]; then
         ok "AUR helper: $AUR"
     else
-        warn "no AUR helper (paru or yay) found; quickshell, matugen-bin and others come from the AUR"
+        warn "no AUR helper (paru or yay) found; quickshell, awww, matugen-bin and others come from the AUR"
         if ask "Install paru (paru-bin from the AUR) now?" y; then
             bootstrap_paru
-            [[ -n $AUR ]] && ok "paru installed" || warn "paru could not be installed; AUR packages will be skipped"
+            if [[ -n $AUR ]]; then ok "paru installed"; else warn "paru could not be installed; AUR packages will be skipped"; fi
         fi
     fi
 
-    info "${C_B}core${C_R}: ${PKGS_CORE[*]}"
-    if ask "Install the core packages?" y; then install_pkgs "${PKGS_CORE[@]}"; fi
+    local -a all=("${PKGS_CORE[@]}" "${PKGS_MEDIA[@]}" "${PKGS_UTIL[@]}" "${PKGS_TERM[@]}" "${PKGS_NVIM[@]}" "${PKGS_RECOMMENDED[@]}")
+    info "${C_B}required${C_R} (${#all[@]}): ${all[*]}"
+    if ask "Install all of them?" y; then install_pkgs "${all[@]}"; fi
 
-    rec=("${PKGS_RECOMMENDED[@]}")
-    if pacman -Qq power-profiles-daemon &>/dev/null; then
-        warn "power-profiles-daemon is installed: skipping tuned (they conflict; the Power tile needs tuned)"
+    if [[ $MODE == fresh ]]; then
+        info "${C_B}extras${C_R}: ${PKGS_EXTRA[*]}"
+        if ask "Install the extras (tofi, hyprlock, firefox, ollama for gen.nvim)?" n; then install_pkgs "${PKGS_EXTRA[@]}"; fi
+
+        info "${C_B}camera AR effects${C_R}: ${PKGS_CAMERA[*]}"
+        if ask "Install the optional AR camera effect packages (big download)?" n; then
+            install_pkgs "${PKGS_CAMERA[@]}"
+            note "AR effects: if cam_fx.py reports missing models, see the README (Camera section)"
+        fi
+
+        if [[ $FACE == yes ]]; then install_pkgs "$HOWDY_PKG"; fi
+    fi
+
+    # kitty/fish config calls `exa`; Arch ships `eza` now. Same flags, so alias it.
+    if ! command -v exa >/dev/null && command -v eza >/dev/null; then
+        run mkdir -p "$HOME/.local/bin"
+        run ln -sfn "$(command -v eza)" "$HOME/.local/bin/exa"
+        ok "~/.local/bin/exa → eza (the fish aliases use exa)"
+    fi
+
+    if command -v fc-cache >/dev/null; then
+        run fc-cache -f >/dev/null 2>&1 || true
+        ok "font cache refreshed"
+    fi
+}
+
+# ── system services (Fresh) ───────────────────────────────────────────────────
+enable_services() {
+    step "System services"
+    if pacman -Qq ly &>/dev/null || ((DRY_RUN)); then
+        run sudo systemctl disable getty@tty2.service || true
+        run sudo systemctl enable ly@tty2.service
+        ok "ly@tty2.service enabled (getty@tty2 disabled); takes effect on the next boot"
+        note "Login screen: ly on tty2 (Ctrl+Alt+F2). tty1 is untouched."
     else
-        rec+=("${PKGS_POWER[@]}")
-    fi
-    info "${C_B}recommended${C_R}: ${rec[*]}"
-    if ask "Install the recommended packages?" y; then install_pkgs "${rec[@]}"; fi
-
-    info "${C_B}extras${C_R}: ${PKGS_EXTRA[*]}"
-    if ask "Install the extras used by the default binds?" n; then install_pkgs "${PKGS_EXTRA[@]}"; fi
-
-    info "${C_B}camera AR effects${C_R}: ${PKGS_CAMERA[*]}"
-    if ask "Install the optional AR camera effect packages (big download)?" n; then
-        install_pkgs "${PKGS_CAMERA[@]}"
-        note "AR effects: if cam_fx.py reports missing models, see the README (Camera section)"
+        warn "ly is not installed: login manager left alone"
     fi
 
-    if [[ $FACE != no ]]; then
-        if [[ $FACE == yes ]] || ask "Install $HOWDY_PKG for Face Unlock (optional, needs an IR/RGB webcam)?" n; then
-            install_pkgs "$HOWDY_PKG"
-            FACE=yes
+    if pacman -Qq power-profiles-daemon &>/dev/null || ((DRY_RUN)); then
+        run sudo systemctl enable --now power-profiles-daemon
+        ok "power-profiles-daemon enabled"
+    fi
+}
+
+# ── dotfiles ──────────────────────────────────────────────────────────────────
+# deploy_dir NAME: replace ~/.config/NAME with dotfiles/NAME (old one is already
+# backed up by the caller). A machine-specific monitor.kdl always survives.
+deploy_dir() {
+    local name="$1" src="$DOTFILES_DIR/$1" dst="$CONFIG_HOME/$1" keep=""
+    if [[ ! -d $src ]]; then
+        info "dotfiles/$name is not in the repo: ~/.config/$name left as is"
+        return 0
+    fi
+    if [[ $name == niri && -f $dst/monitor.kdl ]]; then
+        keep="$(mktemp)"
+        cp -L "$dst/monitor.kdl" "$keep"
+    fi
+
+    run rm -rf "$dst"
+    run mkdir -p "$dst"
+    run cp -a "$src/." "$dst/"
+
+    if [[ -n $keep ]]; then
+        run cp "$keep" "$dst/monitor.kdl"
+        rm -f "$keep"
+        info "niri: kept your own monitor.kdl"
+    fi
+    ok "~/.config/$name ← dotfiles/$name"
+}
+
+deploy_dotfiles() {
+    local d
+    for d in "${DOT_DIRS[@]}"; do
+        deploy_dir "$d"
+    done
+
+    # niri: the binds file stays in the repo and is linked.
+    run mkdir -p "$NIRI_DIR"
+    if [[ ! -f $NIRI_DIR/config.kdl ]]; then
+        run cp "$REPO_DIR/niri/config.example.kdl" "$NIRI_DIR/config.kdl"
+        warn "no dotfiles/niri: installed niri/config.example.kdl; add your monitor and keyboard layout"
+        note "niri config from niri/config.example.kdl"
+    fi
+    run ln -sfn "$TARGET_DIR/niri/narcisus.kdl" "$NIRI_DIR/narcisus.kdl"
+    ok "~/.config/niri/narcisus.kdl → ~/Narcisus/niri/narcisus.kdl"
+    if [[ ! -f $NIRI_DIR/monitor.kdl ]] && grep -q 'include "monitor.kdl"' "$NIRI_DIR/config.kdl" 2>/dev/null; then
+        run touch "$NIRI_DIR/monitor.kdl"
+    fi
+
+    if command -v niri >/dev/null && ((DRY_RUN == 0)); then
+        if niri validate -c "$NIRI_DIR/config.kdl" >/dev/null 2>&1; then
+            ok "niri validate: config OK"
+        else
+            warn "niri validate reported an error:"
+            niri validate -c "$NIRI_DIR/config.kdl" 2>&1 | sed 's/^/      /' >&2 || true
+            note "niri config needs attention (niri validate failed)"
         fi
     fi
+}
 
-    if pacman -Qq tuned &>/dev/null && ! systemctl is-enabled --quiet tuned 2>/dev/null; then
-        if ask "Enable the tuned service (performance modes)?" y; then
-            run sudo systemctl enable --now tuned
+# ── folders, scripts, settings ────────────────────────────────────────────────
+prepare_state() {
+    step "Folders, scripts and defaults"
+    local d
+    for d in "$STATE_DIR" "$STATE_DIR/gifs" "$STATE_DIR/greeting" \
+             "$HOME/Pictures/Camera" "$HOME/Pictures/Screenshots" "$WALL_DST" "$PW_DIR" \
+             "${XDG_DATA_HOME:-$HOME/.local/share}/narcisus/camfx/models"; do
+        run mkdir -p "$d"
+    done
+    ok "folders ready"
+
+    run chmod +x "$REPO_DIR"/install.sh "$REPO_DIR"/scripts/*.sh "$REPO_DIR"/scripts/*.py
+    ok "scripts are executable"
+
+    local seed="$DOTFILES_DIR/narcisus/settings.json"
+    [[ -f $seed ]] || seed="$REPO_DIR/config/settings.example.json"
+    if [[ -f $STATE_DIR/settings.json ]]; then
+        if [[ $MODE == fresh && -f $DOTFILES_DIR/narcisus/settings.json ]] \
+           && ask "Replace your Narcisus settings.json with the repo's (same look as the author)?" y; then
+            run cp "$DOTFILES_DIR/narcisus/settings.json" "$STATE_DIR/settings.json"
+            ok "settings.json replaced (old one is in the backup)"
+        else
+            ok "settings.json exists, kept as is"
         fi
+    else
+        run cp "$seed" "$STATE_DIR/settings.json"
+        ok "settings.json installed (change it in Settings, Mod+S)"
     fi
-fi
 
-# ── 4. folders, scripts, defaults ─────────────────────────────────────────────
-step "Folders, scripts and defaults"
-for d in "$STATE_DIR" "$STATE_DIR/gifs" "$STATE_DIR/greeting" \
-         "$HOME/Pictures/Camera" "$HOME/Pictures/Screenshots" \
-         "$CONFIG_HOME/walls" "$PW_DIR" \
-         "${XDG_DATA_HOME:-$HOME/.local/share}/narcisus/camfx/models"; do
-    run mkdir -p "$d"
-done
-ok "folders ready (put wallpapers in ~/.config/walls, your own GIFs in ~/.config/narcisus/gifs)"
+    if command -v python3 >/dev/null && { command -v magick >/dev/null || command -v convert >/dev/null; }; then
+        if ((DRY_RUN)); then
+            info "[dry-run] python3 scripts/greeting.py draw"
+        elif python3 "$REPO_DIR/scripts/greeting.py" draw; then
+            ok "greeting scenes drawn"
+        else
+            warn "greeting scenes could not be drawn (the dashboard still works)"
+        fi
+    else
+        info "greeting scenes skipped (needs python3 + imagemagick)"
+    fi
+}
 
-run chmod +x "$REPO_DIR"/install.sh "$REPO_DIR"/scripts/*.sh "$REPO_DIR"/scripts/*.py
-ok "scripts are executable"
+# ── wallpapers + palette ──────────────────────────────────────────────────────
+setup_wallpapers() {
+    step "Wallpapers"
+    run mkdir -p "$WALL_DST"
+    local img base n=0
+    if compgen -G "$WALL_SRC/*" >/dev/null; then
+        for img in "$WALL_SRC"/*; do
+            [[ -f $img ]] || continue
+            base="${img##*/}"
+            if [[ $MODE == update ]]; then
+                run cp -u "$img" "$WALL_DST/$base"
+                n=$((n + 1))
+            elif [[ ! -e $WALL_DST/$base ]]; then
+                run cp "$img" "$WALL_DST/$base"
+                n=$((n + 1))
+            fi
+        done
+        ok "$n wallpapers → ${WALL_DST/#$HOME/\~}"
+    else
+        info "assets/wallpapers is empty (run scripts/sync-dotfiles.sh to fill it); put your own in ${WALL_DST/#$HOME/\~}"
+    fi
 
-if [[ -f $STATE_DIR/settings.json ]]; then
-    ok "settings.json exists, kept as is"
-else
-    run cp "$REPO_DIR/config/settings.example.json" "$STATE_DIR/settings.json"
-    ok "default settings.json copied (change it in Settings, Mod+S)"
-fi
+    # wallpaper.sh reads ~/.config/walls
+    if [[ ! -e $CONFIG_HOME/walls && ! -L $CONFIG_HOME/walls ]]; then
+        run ln -s "$WALL_DST" "$CONFIG_HOME/walls"
+        ok "~/.config/walls → ${WALL_DST/#$HOME/\~}"
+    else
+        info "~/.config/walls already exists, kept (NARCISUS_WALLS=<dir> points the shell elsewhere)"
+    fi
+}
 
-if command -v python3 >/dev/null && { command -v magick >/dev/null || command -v convert >/dev/null; }; then
+apply_wallpaper_now() {
+    command -v matugen >/dev/null && ok "matugen found (palette backend)" || info "matugen missing: palette.py falls back to wal / the built-in extractor"
+    if [[ -z ${WAYLAND_DISPLAY:-} ]]; then
+        info "no Wayland session now: after login niri runs wallpaper.sh restore and picks a wallpaper"
+        return 0
+    fi
+    if ! command -v awww >/dev/null && ! command -v swww >/dev/null; then
+        warn "awww is not installed: the wallpaper will stay plain grey"
+        return 0
+    fi
     if ((DRY_RUN)); then
-        info "[dry-run] python3 scripts/greeting.py draw"
-    elif python3 "$REPO_DIR/scripts/greeting.py" draw; then
-        ok "greeting scenes drawn"
-    else
-        warn "greeting scenes could not be drawn (the dashboard still works)"
+        info "[dry-run] NARCISUS_WALLS=$WALL_DST sh scripts/wallpaper.sh random"
+        return 0
     fi
-else
-    info "greeting scenes skipped (needs python3 + imagemagick)"
-fi
-
-# ── 5. niri ───────────────────────────────────────────────────────────────────
-step "niri config"
-run mkdir -p "$NIRI_DIR"
-run ln -sfn "$TARGET_DIR/niri/narcisus.kdl" "$NIRI_DIR/narcisus.kdl"
-ok "~/.config/niri/narcisus.kdl → ~/Narcisus/niri/narcisus.kdl"
-
-CFG="$NIRI_DIR/config.kdl"
-if [[ ! -f $CFG ]]; then
-    run cp "$REPO_DIR/niri/config.example.kdl" "$CFG"
-    ok "no config.kdl found: base config installed (it includes narcisus.kdl and starts Narcisus)"
-    warn "add your monitor (output) and keyboard layout to ~/.config/niri/config.kdl"
-    note "New niri config.kdl from niri/config.example.kdl"
-else
-    if grep -Eq '^[[:space:]]*include[[:space:]]+"[^"]*narcisus\.kdl"' "$CFG"; then
-        ok "config.kdl already includes narcisus.kdl"
-    elif ask "Add 'include \"narcisus.kdl\"' to the end of config.kdl?" y; then
-        if ((DRY_RUN)); then
-            info "[dry-run] append include to $CFG"
+    if compgen -G "$WALL_DST/*" >/dev/null; then
+        if NARCISUS_WALLS="$WALL_DST" sh "$REPO_DIR/scripts/wallpaper.sh" random; then
+            ok "wallpaper set (awww) and palette generated (matugen)"
         else
-            printf '\n// Narcisus binds + window rules (added by install.sh %s)\ninclude "narcisus.kdl"\n' "$TS" >>"$CFG"
+            warn "wallpaper.sh failed; press Mod+O later"
         fi
-        ok "include added"
-        warn "if config.kdl has its own binds { } with the same keys, remove the duplicates"
     fi
+}
 
-    if grep -Eq '(qs|quickshell)[" ]+-p[" ]+[^"]*Narcisus' "$CFG"; then
-        ok "Narcisus autostart already present"
-    elif ask "Start Narcisus automatically with niri (spawn-sh-at-startup)?" y; then
+# ── neovim plugins (Fresh) ────────────────────────────────────────────────────
+sync_nvim() {
+    command -v nvim >/dev/null || return 0
+    [[ -f $CONFIG_HOME/nvim/lazy-lock.json ]] || return 0
+    if ask "Download the Neovim plugins now (pinned by lazy-lock.json)?" y; then
         if ((DRY_RUN)); then
-            info "[dry-run] append autostart to $CFG"
+            info "[dry-run] nvim --headless '+Lazy! restore' +qa"
+        elif timeout 900 nvim --headless "+Lazy! restore" +qa >/dev/null 2>&1; then
+            ok "Neovim plugins installed"
         else
-            printf '\n// Narcisus shell (added by install.sh %s)\nspawn-sh-at-startup "qs -p ~/Narcisus"\n' "$TS" >>"$CFG"
-        fi
-        ok "autostart added"
-    fi
-
-    if grep -Eq '^[[:space:]]*spawn-at-startup[[:space:]]+"waybar"' "$CFG"; then
-        warn "config.kdl still starts waybar (two bars on screen)"
-        if ask "Comment out the waybar autostart?" n; then
-            run sed -i -E 's|^([[:space:]]*)(spawn-at-startup[[:space:]]+"waybar".*)$|\1// \2  // disabled by Narcisus install.sh|' "$CFG"
-            ok "waybar autostart commented out"
+            warn "plugin sync did not finish; open nvim once and it will install them"
         fi
     fi
-fi
+}
 
-if command -v niri >/dev/null && ((DRY_RUN == 0)); then
-    if niri validate -c "$CFG" >/dev/null 2>&1; then
-        ok "niri validate: config OK"
+# ── PipeWire EQ + hypridle (Fresh) ────────────────────────────────────────────
+setup_pipewire_hypridle() {
+    step "PipeWire equalizer"
+    local pw_new=0
+    if [[ -f $PW_DIR/narcisus-eq.conf ]]; then
+        ok "narcisus-eq.conf exists, kept (it holds your EQ curve and output device)"
     else
-        warn "niri validate reported an error:"
-        niri validate -c "$CFG" 2>&1 | sed 's/^/      /' >&2 || true
-        warn "fix it, or restore from ${BACKUP_DIR/#$HOME/\~}/.config/niri"
-        note "niri config needs attention (niri validate failed)"
+        # Copied, not linked: scripts/eq-apply.py rewrites it on every change.
+        run cp "$REPO_DIR/pipewire/narcisus-eq.conf" "$PW_DIR/narcisus-eq.conf"
+        ok "flat EQ module installed"
+        pw_new=1
     fi
-fi
+    if ((pw_new)) && command -v systemctl >/dev/null; then
+        if ask "Restart PipeWire now so the 'Narcisus EQ' sink appears? (audio cuts for a second)" y; then
+            run systemctl --user restart pipewire pipewire-pulse wireplumber || warn "PipeWire restart failed"
+        else
+            note "Later: systemctl --user restart pipewire pipewire-pulse wireplumber"
+        fi
+    fi
 
-# ── 6. PipeWire EQ + hypridle ─────────────────────────────────────────────────
-step "PipeWire equalizer"
-PW_NEW=0
-if [[ -f $PW_DIR/narcisus-eq.conf ]]; then
-    ok "narcisus-eq.conf exists, kept (it holds your EQ curve and output device)"
-else
-    # Copied, not linked: scripts/eq-apply.py rewrites it on every change.
-    run cp "$REPO_DIR/pipewire/narcisus-eq.conf" "$PW_DIR/narcisus-eq.conf"
-    ok "flat EQ module installed"
-    PW_NEW=1
-fi
-if ((PW_NEW)) && command -v systemctl >/dev/null; then
-    if ask "Restart PipeWire now so the 'Narcisus EQ' sink appears? (audio cuts for a second)" y; then
-        run systemctl --user restart pipewire pipewire-pulse wireplumber || warn "PipeWire restart failed"
+    step "hypridle (idle dim → lock → screen off → suspend)"
+    if [[ -f $HYPR_DIR/hypridle.conf ]] && cmp -s "$HYPR_DIR/hypridle.conf" "$REPO_DIR/hypr/hypridle.conf"; then
+        ok "hypridle.conf already matches"
     else
-        note "Later: systemctl --user restart pipewire pipewire-pulse wireplumber"
+        local def=y
+        [[ -f $HYPR_DIR/hypridle.conf ]] && def=n
+        if ask "Install Narcisus' hypridle.conf (old one is in the backup)?" "$def"; then
+            run mkdir -p "$HYPR_DIR"
+            run cp "$REPO_DIR/hypr/hypridle.conf" "$HYPR_DIR/hypridle.conf"
+            ok "hypridle.conf installed"
+        fi
     fi
-fi
+}
 
-step "hypridle (idle dim → lock → screen off → suspend)"
-if [[ -f $HYPR_DIR/hypridle.conf ]] && cmp -s "$HYPR_DIR/hypridle.conf" "$REPO_DIR/hypr/hypridle.conf"; then
-    ok "hypridle.conf already matches"
-else
-    def=y
-    [[ -f $HYPR_DIR/hypridle.conf ]] && def=n
-    if ask "Install Narcisus' hypridle.conf (old one is in the backup)?" "$def"; then
-        run mkdir -p "$HYPR_DIR"
-        run cp "$REPO_DIR/hypr/hypridle.conf" "$HYPR_DIR/hypridle.conf"
-        ok "hypridle.conf installed"
-    fi
-fi
-
-# ── 7. face unlock (howdy) ────────────────────────────────────────────────────
+# ── face unlock (Fresh) ───────────────────────────────────────────────────────
 howdy_module() {
     # Same detection as services/FaceUnlock.qml.
     local f py="" native=""
@@ -513,69 +654,220 @@ howdy_module() {
     printf '%s' "${py:-$native}"
 }
 
-step "Face Unlock (optional)"
-if [[ $FACE == no ]]; then
-    info "skipped (--no-face)"
-elif ! command -v howdy >/dev/null; then
-    info "howdy is not installed: skipped (rerun with --face to install it)"
-elif ask "Create $PAM_FILE (face-only PAM service; login/sudo are NOT touched)?" "$([[ $FACE == yes ]] && echo y || echo n)"; then
+setup_face_unlock() {
+    step "Face Unlock (optional)"
+    if [[ $FACE == no ]]; then
+        info "skipped (--no-face)"
+        return 0
+    fi
+    if [[ $FACE == ask ]]; then
+        if ! ask "Install howdy and set up Face Unlock (optional, needs a webcam)?" n; then
+            info "skipped"
+            return 0
+        fi
+        FACE=yes
+    fi
+    if ! ((SKIP_PKGS)); then
+        [[ -n $AUR ]] || detect_aur
+        install_pkgs "$HOWDY_PKG"
+    fi
+    if ! command -v howdy >/dev/null && ((DRY_RUN == 0)); then
+        warn "howdy is not installed: skipped (rerun with --face)"
+        return 0
+    fi
+
+    local mod line content
     mod="$(howdy_module)"
-    if [[ -z $mod ]]; then
+    if [[ -z $mod ]] && ((DRY_RUN == 0)); then
         warn "howdy PAM module not found (pam_python.so / pam_howdy.so); skipped"
+        return 0
+    fi
+    if [[ $mod == *pam_howdy* ]]; then
+        line="auth sufficient $mod"
     else
-        if [[ $mod == *pam_python* ]]; then
-            line="auth sufficient ${mod##*/} /lib/security/howdy/pam.py"
-        else
-            line="auth sufficient $mod"
-        fi
-        content="$(printf '%s\n' '#%PAM-1.0' "$line" 'auth required pam_deny.so' 'account required pam_permit.so')"
-        info "content:"
-        printf '%s\n' "$content" | sed 's/^/      /'
-        if ((DRY_RUN)); then
-            info "[dry-run] sudo tee $PAM_FILE"
-        else
-            printf '%s\n' "$content" | sudo tee "$PAM_FILE" >/dev/null
-            sudo chmod 644 "$PAM_FILE"
-        fi
-        ok "$PAM_FILE written"
-        note "Face Unlock: run 'sudo howdy add', then turn it on in Settings → Camera & Face"
-        if ask "Enrol your face now (sudo howdy add)?" n; then
-            run sudo howdy add || warn "enrolment failed; try again later with: sudo howdy add"
-        fi
+        line="auth sufficient pam_python.so /lib/security/howdy/pam.py"
     fi
-fi
+    content="$(printf '%s\n' '#%PAM-1.0' "$line" 'auth required pam_deny.so' 'account required pam_permit.so')"
+    info "$PAM_FILE (face-only PAM service; login/sudo are NOT touched):"
+    printf '%s\n' "$content" | sed 's/^/      /'
+    if ((DRY_RUN)); then
+        info "[dry-run] sudo tee $PAM_FILE"
+    else
+        printf '%s\n' "$content" | sudo tee "$PAM_FILE" >/dev/null
+        sudo chmod 644 "$PAM_FILE"
+    fi
+    ok "$PAM_FILE written"
+    run python3 - "$STATE_DIR/settings.json" <<'PY' || true
+import json, sys
+p = sys.argv[1]
+try:
+    with open(p) as f:
+        s = json.load(f)
+    s["faceUnlock"] = True
+    with open(p, "w") as f:
+        json.dump(s, f, indent=4, sort_keys=True)
+        f.write("\n")
+except Exception:
+    pass
+PY
+    note "Face Unlock: run 'sudo howdy add' to enrol your face (Settings → Camera & Face)"
+    if ask "Enrol your face now (sudo howdy add)?" n; then
+        run sudo howdy add || warn "enrolment failed; try again later with: sudo howdy add"
+    fi
+}
 
-# ── 8. reload & start ─────────────────────────────────────────────────────────
-step "Reload niri & start Narcisus"
-if [[ -n ${NIRI_SOCKET:-} ]] && command -v niri >/dev/null; then
-    if ask "Reload the niri config now?" y; then
+# ── reload & start ────────────────────────────────────────────────────────────
+reload_and_start() {
+    step "Reload niri & restart Narcisus"
+    if [[ -n ${NIRI_SOCKET:-} ]] && command -v niri >/dev/null; then
         run niri msg action load-config-file || warn "reload failed (niri reloads config.kdl by itself on save anyway)"
+        ok "niri config reloaded"
+    else
+        info "not in niri: log in to a niri session to use Narcisus"
     fi
-else
-    info "not in niri: log in to a niri session to use Narcisus"
-fi
 
-if pgrep -af 'q(uick)?s(hell)? .*-p .*Narcisus' >/dev/null 2>&1; then
-    ok "Narcisus is already running (Quickshell live-reloads its files)"
-elif [[ -n ${WAYLAND_DISPLAY:-} ]] && command -v qs >/dev/null; then
-    if ask "Start Narcisus now (qs -p ~/Narcisus)?" y; then
-        if ((DRY_RUN)); then
-            info "[dry-run] setsid -f qs -p $TARGET_DIR"
+    if [[ -n ${WAYLAND_DISPLAY:-} ]] && command -v qs >/dev/null; then
+        if [[ $MODE == update ]] || ! pgrep -af 'q(uick)?s(hell)? .*-p .*Narcisus' >/dev/null 2>&1; then
+            if ((DRY_RUN)); then
+                info "[dry-run] pkill -x quickshell; setsid -f qs -p $TARGET_DIR"
+            else
+                pkill -x quickshell 2>/dev/null || true
+                pkill -x qs 2>/dev/null || true
+                sleep 0.6
+                setsid -f qs -p "$TARGET_DIR" >/dev/null 2>&1 </dev/null
+            fi
+            ok "Quickshell (re)started: qs -p ~/Narcisus"
         else
-            setsid -f qs -p "$TARGET_DIR" >/dev/null 2>&1 </dev/null
+            ok "Narcisus is already running (Quickshell live-reloads its files)"
         fi
-        ok "started"
+    else
+        info "start it later with: qs -p ~/Narcisus"
     fi
-else
-    info "start it later with: qs -p ~/Narcisus"
-fi
+}
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  MODE 1 — Fresh Install
+# ══════════════════════════════════════════════════════════════════════════════
+do_fresh() {
+    step "Backing up current configs → ${BACKUP_DIR/#$HOME/\~}"
+    local d
+    for d in "${DOT_DIRS[@]}"; do backup "$CONFIG_HOME/$d"; done
+    backup "$STATE_DIR"
+    backup "$PW_DIR/narcisus-eq.conf"
+    backup "$HYPR_DIR/hypridle.conf"
+    backup "$PAM_FILE"
+    if ((${#BACKED[@]} == 0)); then
+        info "nothing to back up (fresh machine)"
+    else
+        write_restore_notes
+        note "Backup: ${BACKUP_DIR/#$HOME/\~} (RESTORE.txt inside)"
+    fi
+
+    ensure_repo_location
+    install_packages
+    prepare_state
+
+    step "Dotfiles (niri, kitty, fish, nvim, fastfetch, matugen, satty)"
+    deploy_dotfiles
+
+    setup_wallpapers
+    enable_services
+    setup_pipewire_hypridle
+    setup_face_unlock
+
+    step "Neovim plugins"
+    sync_nvim
+
+    step "Wallpaper + theme"
+    apply_wallpaper_now
+
+    reload_and_start
+}
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  MODE 2 — Update (Sync & Replace Old Config)
+# ══════════════════════════════════════════════════════════════════════════════
+update_repo() {
+    step "Sync the repository"
+    if ((NO_PULL)); then
+        info "skipped (--no-pull)"
+        return 0
+    fi
+    if [[ ! -d $REPO_DIR/.git ]] || ! command -v git >/dev/null; then
+        info "not a git checkout: nothing to pull"
+        return 0
+    fi
+    local before after
+    before="$(sha256sum "$REPO_DIR/install.sh" | cut -d' ' -f1)"
+    if ((DRY_RUN)); then
+        info "[dry-run] git -C $REPO_DIR pull --ff-only"
+        return 0
+    fi
+    if git -C "$REPO_DIR" pull --ff-only; then
+        ok "git pull done"
+    else
+        warn "git pull failed (local changes or no network): continuing with the files you have"
+        return 0
+    fi
+    after="$(sha256sum "$REPO_DIR/install.sh" | cut -d' ' -f1)"
+    if [[ $before != "$after" ]]; then
+        info "install.sh itself was updated: restarting with the new version"
+        exec bash "$REPO_DIR/install.sh" "${ORIG_ARGS[@]}" --update --no-pull
+    fi
+}
+
+do_update() {
+    update_repo
+    ensure_repo_location
+
+    step "Replace the old configs"
+    local -a todo=() d
+    for d in "${DOT_DIRS[@]}"; do
+        if [[ -d $DOTFILES_DIR/$d ]]; then todo+=("$d"); fi
+    done
+    if ((${#todo[@]} == 0)); then
+        warn "dotfiles/ has nothing to deploy: nothing will be deleted"
+    else
+        info "will delete, then copy again from dotfiles/: ${todo[*]/#/~/.config/}"
+        info "your monitor.kdl is kept; a short backup goes to $UPDATE_TMP"
+        if ask "Replace them now?" y; then
+            run rm -rf "$UPDATE_TMP"
+            run mkdir -p "$UPDATE_TMP"
+            for d in "${todo[@]}"; do
+                if [[ -e $CONFIG_HOME/$d || -L $CONFIG_HOME/$d ]]; then
+                    run cp -aH "$CONFIG_HOME/$d" "$UPDATE_TMP/$d"
+                fi
+            done
+            ok "old configs saved in $UPDATE_TMP (cleared on reboot)"
+            note "Old configs: $UPDATE_TMP (temporary, gone after a reboot)"
+            deploy_dotfiles
+        else
+            info "skipped"
+        fi
+    fi
+
+    if ! ((SKIP_PKGS)); then
+        if ask "Check for packages the new version needs?" y; then install_packages; fi
+    fi
+
+    prepare_state
+    setup_wallpapers
+    reload_and_start
+}
+
+# ── run ───────────────────────────────────────────────────────────────────────
+case "$MODE" in
+    fresh)  do_fresh ;;
+    update) do_update ;;
+    *) die "unknown mode: $MODE" ;;
+esac
 
 # ── summary ───────────────────────────────────────────────────────────────────
-printf '\n%s%s✓ Narcisus is installed.%s\n' "$C_B" "$C_GRN" "$C_R"
+printf '\n%s%s✓ Narcisus %s finished.%s\n' "$C_B" "$C_GRN" "$([[ $MODE == fresh ]] && echo installed || echo updated)" "$C_R"
 for s in "${SUMMARY[@]}"; do printf '  %s→%s %s\n' "$C_CYN" "$C_R" "$s"; done
 cat <<EOF
 
-  ${C_B}Try:${C_R}  Mod+D dashboard · Mod+A launcher · Mod+S settings · Mod+/ key sheet · Print screenshot
-  ${C_B}Manual:${C_R} qs -p ~/Narcisus            ${C_DIM}(Ctrl+C to stop)${C_R}
-          niri msg action load-config-file
+  ${C_B}Try:${C_R}  Mod+D dashboard · Mod+A launcher · Mod+S settings · Mod+/ key sheet · Mod+O wallpaper · Print screenshot
+  ${C_B}Again:${C_R} ./install.sh --update      ${C_DIM}(sync + replace configs)${C_R}
+          ./install.sh --fresh       ${C_DIM}(backup + full install)${C_R}
 EOF

@@ -42,54 +42,105 @@ Arch Linux (or an Arch-based distro) running, or about to run, niri
 ```sh
 git clone https://github.com/IkanBangsawan/Narcisus.git ~/Narcisus
 cd ~/Narcisus
-./install.sh
+./install.sh              # menu: 1) Fresh Install  2) Update
+./install.sh --fresh      # skip the menu
+./install.sh --update
 ```
 
-The installer is interactive and asks before every step. It never runs as
-root (it calls `sudo` only where needed).
+The installer never runs as root (it calls `sudo` only where needed) and
+backs things up before touching them.
 
-1. **Backs up** `~/.config/niri`, `~/.config/narcisus`, the PipeWire EQ file,
-   `hypridle.conf` and `/etc/pam.d/narcisus-face` to
+### 1) Fresh Install
+
+For a new machine, or to get the same desktop as the author.
+
+1. **Backs up** `~/.config/{niri,kitty,fish,nvim,fastfetch,matugen,satty,narcisus}`,
+   the PipeWire EQ file, `hypridle.conf` and `/etc/pam.d/narcisus-face` to
    `~/.config/narcisus-backup-YYYYMMDD_HHMMSS/` (with a `RESTORE.txt`).
 2. Makes sure the repo is reachable as `~/Narcisus` (every bind uses that path).
-3. Installs packages from the Arch repos and the AUR (`paru` or `yay`; offers
-   to bootstrap `paru-bin` if you have neither).
-4. Creates `~/.config/narcisus/{gifs,greeting}`, `~/Pictures/Camera`,
-   `~/Pictures/Screenshots`, `~/.config/walls`; copies `config/settings.example.json`
-   to `~/.config/narcisus/settings.json` (never overwrites yours).
-5. Links `niri/narcisus.kdl` into `~/.config/niri/` and adds
-   `include "narcisus.kdl"` and the autostart line to your `config.kdl`
-   (or installs `niri/config.example.kdl` if you have none), then runs
-   `niri validate`.
-6. Installs the PipeWire EQ module and (optionally) the hypridle rules.
-7. Optionally writes `/etc/pam.d/narcisus-face` for Face Unlock.
-8. Reloads niri and starts `qs -p ~/Narcisus`.
+3. Installs every package below from the Arch repos and the AUR (`paru` or
+   `yay`; offers to bootstrap `paru-bin` if you have neither).
+4. Copies `dotfiles/*` into `~/.config/` (niri, kitty, fish, nvim, fastfetch with
+   the GIFs, matugen, satty) and links `niri/narcisus.kdl` next to the niri config.
+   Your own `monitor.kdl` is kept if you have one.
+5. Copies the default wallpapers to `~/Pictures/Wallpapers/`, links
+   `~/.config/walls` to it, then runs `awww` + `matugen` (through
+   `scripts/wallpaper.sh`) so wallpaper and colours are active right away.
+6. Enables `ly@tty2.service` (and disables `getty@tty2`) and
+   `power-profiles-daemon`.
+7. Installs the PipeWire EQ module and (optionally) the hypridle rules, and
+   downloads the Neovim plugins pinned in `lazy-lock.json`.
+8. Asks `[y/N]` about **Face Unlock**: installs `howdy` and writes
+   `/etc/pam.d/narcisus-face` (`auth sufficient pam_python.so /lib/security/howdy/pam.py`).
+9. Reloads niri and starts `qs -p ~/Narcisus`.
+
+### 2) Update (Replace Old Config)
+
+For a machine that already runs Narcisus.
+
+1. `git pull --ff-only` in `~/Narcisus` (the installer restarts itself if
+   `install.sh` changed).
+2. Copies the current `~/.config/{niri,kitty,fish,nvim,fastfetch,matugen,satty}`
+   to `/tmp/narcisus-last-update/` (temporary, cleared on reboot, so
+   `~/.config` does not fill up with backups).
+3. **Deletes** those folders and copies the new ones from `dotfiles/`. Folders
+   that are not in `dotfiles/` are never touched, and your `monitor.kdl` is kept.
+   Your Narcisus `settings.json` is kept too.
+4. Offers to install packages the new version needs, then reloads niri
+   (`niri msg action load-config-file`) and restarts Quickshell.
 
 Options:
 
 | Flag | Meaning |
 |---|---|
-| `-y`, `--yes` | accept the default answer to every question |
+| `--fresh` / `--update` | pick the mode without the menu |
+| `-y`, `--yes` | accept the default answer to every question (no menu: Update if Narcisus is already set up, else Fresh) |
 | `-n`, `--dry-run` | print what would happen, change nothing |
 | `--no-packages` | skip package installation |
 | `--face` / `--no-face` | install howdy and set up Face Unlock / never ask |
+| `--no-pull` | Update without `git pull` |
 | `-h`, `--help` | help |
 
-Add a monitor (`output "..." { ... }`) and your keyboard layout to
-`~/.config/niri/config.kdl`; they are machine specific and not part of this repo.
-Put wallpapers in `~/.config/walls`, then press `Mod+O`.
+Try `./install.sh --update --dry-run` first if you want to see the plan.
+
+### Keeping `dotfiles/` in sync with your laptop
+
+`dotfiles/` and `assets/wallpapers/` are snapshots of the author's live setup.
+On the machine you want to copy from:
+
+```sh
+./scripts/sync-dotfiles.sh      # ~/.config/* → dotfiles/, small wallpapers → assets/
+git add -A && git commit -m "sync dotfiles" && git push
+```
+
+The script copies byte for byte (Nerd Font glyphs, GIFs and PNGs survive), turns
+the absolute niri include into a relative one, empties the hardware-bound
+settings (`cameraDevice`, `faceUnlock`) and leaves out `fish_variables`,
+generated completions and wallpapers above 1500 KiB (`WALL_MAX_KB=0` skips
+them). `NARCISUS_EXTRA="mako tofi yazi"` snapshots more folders. Check that you
+may redistribute the wallpapers before pushing.
+
+`~/.config/niri/monitor.kdl` ships with the author's panel (`eDP-1`, 1920x1080,
+scale 1.25). On another machine check `niri msg outputs` and edit it.
+Put your own wallpapers in `~/Pictures/Wallpapers`, then press `Mod+O`.
 
 ## Dependencies
 
 | Group | Packages |
 |---|---|
-| Core | `niri` `quickshell` `qt6-multimedia` `qt6-multimedia-ffmpeg` `v4l-utils` `grim` `slurp` `satty` `wl-clipboard` `sound-theme-freedesktop` `libnotify` `mako` `matugen-bin` `kitty` |
-| Recommended | `python` `imagemagick` `curl` `pipewire` `pipewire-pulse` `wireplumber` `brightnessctl` `playerctl` `networkmanager` `bluez-utils` `upower` `hypridle` `hyprsunset` `swayosd` `awww` `cliphist` `ttf-firacode-nerd` `xdg-utils` `tuned` |
-| Extras (default binds) | `tofi` `yazi` `hyprlock` |
-| Camera AR (optional) | `python-opencv` `python-numpy` `python-mediapipe` |
-| Face Unlock (optional) | `howdy-git` (override with `HOWDY_PKG=howdy`) |
+| Core Wayland + shell | `niri` `quickshell` `awww` `matugen-bin` `xorg-xwayland` `xwayland-satellite` `xdg-desktop-portal-gnome` `xdg-desktop-portal-gtk` `polkit-gnome` `ly` `mako` `git` `python` `imagemagick` `curl` `xdg-utils` |
+| Audio, power, media | `pipewire` `wireplumber` `pipewire-pulse` `power-profiles-daemon` `qt6-multimedia` `qt6-multimedia-ffmpeg` `v4l-utils` `playerctl` `brightnessctl` |
+| Screenshot, utilities | `grim` `slurp` `satty` `wl-clipboard` `sound-theme-freedesktop` `libnotify` |
+| Terminal, editor, fonts | `kitty` `fish` `neovim` `fastfetch` `ttf-jetbrains-mono-nerd` `ttf-firacode-nerd` `ttf-material-symbols-variable-git` `zoxide` `eza` `trash-cli` `yazi` |
+| Neovim (LSP, treesitter) | `clang` `gcc` `pyright` `lua-language-server` `tree-sitter-cli` `ripgrep` `unzip` |
+| Dashboard tiles, idle | `networkmanager` `bluez-utils` `upower` `hypridle` `hyprsunset` `swayosd` `cliphist` |
+| Extras (asked) | `tofi` `hyprlock` `firefox` `ollama` (for `gen.nvim`) |
+| Camera AR (asked) | `python-opencv` `python-numpy` `python-mediapipe` |
+| Face Unlock (asked) | `howdy-git` (override with `HOWDY_PKG=howdy`) |
 
-`firefox` is bound to `Mod+B`; change it in `niri/narcisus.kdl` if you use another browser.
+The fish aliases call `exa`; the installer links `~/.local/bin/exa` to `eza`
+when `exa` is missing. `firefox` is bound to `Mod+B`; change it in
+`niri/narcisus.kdl` if you use another browser.
 
 ## Keybinds
 
@@ -131,6 +182,8 @@ services/           event-driven data sources and state (Niri, Media, Network, .
 modules/            bar, island, keys, lock, screenshot, settings
 scripts/            screenshot, wallpaper, palette, EQ, greeting, toggles, camera FX
 niri/               narcisus.kdl (binds + rules), config.example.kdl (base config)
+dotfiles/           niri, kitty, fish, nvim, fastfetch (+GIFs), matugen, satty, narcisus/settings.json
+assets/wallpapers/  default wallpapers (copied to ~/Pictures/Wallpapers)
 pipewire/           narcisus-eq.conf (flat default; eq-apply.py rewrites the live copy)
 hypr/               hypridle.conf
 ```
@@ -183,10 +236,12 @@ no longer bundle their models need two files in
 
 ## Uninstall
 
-Remove the `include "narcisus.kdl"` and `qs -p ~/Narcisus` lines from
+Remove `include "narcisus.kdl"` and the `qs -p ~/Narcisus` line from
 `~/.config/niri/config.kdl`, delete `~/.config/niri/narcisus.kdl` and
-`~/.config/pipewire/pipewire.conf.d/narcisus-eq.conf`, restart PipeWire. Your
-old configs are in `~/.config/narcisus-backup-*/` (see its `RESTORE.txt`).
+`~/.config/pipewire/pipewire.conf.d/narcisus-eq.conf`, restart PipeWire. To undo
+a Fresh Install, copy the folders back from
+`~/.config/narcisus-backup-*/` (see its `RESTORE.txt`); `ly@tty2` can be
+switched back with `sudo systemctl disable ly@tty2 && sudo systemctl enable getty@tty2`.
 
 ## Credits
 
